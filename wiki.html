@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Wiki técnica do visualizador de volumes de radar Rainbow 5 e ODIM HDF5.">
+  <title>Wiki do Visualizador de Radar</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1b2938;
+      --muted: #627286;
+      --line: #dce4ec;
+      --paper: #ffffff;
+      --wash: #f3f6f9;
+      --navy: #122a43;
+      --blue: #1769aa;
+      --teal: #0d766e;
+      --gold: #bd7822;
+      --shadow: 0 10px 32px rgba(19, 43, 67, .08);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--wash);
+      color: var(--ink);
+      scroll-behavior: smooth;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:hover { color: #0d4d83; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    code { color: #24496d; background: #edf3f8; border-radius: 4px; padding: .12em .35em; font-size: .92em; }
+    .layout { min-height: 100vh; display: grid; grid-template-columns: 284px minmax(0, 1fr); }
+    aside { position: sticky; top: 0; height: 100vh; overflow: auto; background: var(--navy); color: #e8f0f7; padding: 24px 18px 28px; }
+    .brand { display: flex; align-items: center; gap: 12px; margin: 0 8px 21px; }
+    .desktop-brand { display: flex; }
+    .brand-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: linear-gradient(145deg, #42b8a5, #2879b8); color: white; font-size: 1.25rem; box-shadow: 0 5px 16px #071d3290; }
+    .brand strong { display: block; font-size: .98rem; letter-spacing: .01em; }
+    .brand small { display: block; margin-top: 3px; color: #a9bed1; font-size: .77rem; }
+    .search { position: relative; margin: 0 4px 19px; }
+    .search input { width: 100%; padding: 10px 12px 10px 34px; border: 1px solid #39536d; border-radius: 8px; outline: none; background: #1c3853; color: white; }
+    .search input::placeholder { color: #aec1d2; }
+    .search span { position: absolute; left: 12px; top: 8px; color: #aec1d2; }
+    .nav-label { margin: 17px 10px 7px; color: #89a3ba; text-transform: uppercase; letter-spacing: .1em; font-size: .68rem; font-weight: 750; }
+    nav ul { list-style: none; padding: 0; margin: 0; }
+    nav a { display: block; margin: 2px 0; border-radius: 7px; padding: 8px 10px; color: #d5e1eb; text-decoration: none; font-size: .88rem; }
+    nav a:hover, nav a.active { color: white; background: #274a69; }
+    .side-note { margin: 23px 6px 0; padding: 12px; border: 1px solid #35536e; border-radius: 9px; color: #b7c9d8; font-size: .78rem; line-height: 1.5; }
+    main { min-width: 0; }
+    .hero { position: relative; overflow: hidden; padding: 54px clamp(24px, 6vw, 84px) 47px; color: white; background: radial-gradient(circle at 86% 22%, #287f8c 0, transparent 28%), linear-gradient(120deg, #14314b, #1b4a67 58%, #205b72); }
+    .hero::after { content: ""; position: absolute; width: 330px; height: 330px; right: 3%; top: 25px; border: 1px solid #ffffff24; border-radius: 50%; box-shadow: 0 0 0 38px #ffffff0b, 0 0 0 82px #ffffff08; }
+    .hero-content { position: relative; z-index: 1; max-width: 900px; }
+    .eyebrow { color: #9ee2d2; text-transform: uppercase; letter-spacing: .13em; font-size: .72rem; font-weight: 800; }
+    h1 { margin: 13px 0 11px; max-width: 760px; font-size: clamp(2rem, 4.3vw, 3.55rem); line-height: 1.05; letter-spacing: -.045em; }
+    .hero p { max-width: 760px; color: #d1e2ec; line-height: 1.65; font-size: 1.06rem; margin: 0; }
+    .hero-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 23px; }
+    .button { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid #ffffff4d; border-radius: 8px; color: white; text-decoration: none; background: #ffffff14; font-size: .88rem; font-weight: 650; }
+    .button.primary { color: #133850; background: #bceee1; border-color: #bceee1; }
+    .button:hover { transform: translateY(-1px); color: white; }
+    .button.primary:hover { color: #133850; }
+    article { width: min(1040px, 100%); padding: 34px clamp(20px, 5.4vw, 72px) 90px; }
+    section { scroll-margin-top: 22px; margin: 0 0 30px; }
+    .section-head { display: flex; align-items: flex-start; gap: 13px; margin-bottom: 13px; }
+    .section-icon { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #e4f1f0; color: var(--teal); font-size: 1rem; font-weight: 800; }
+    h2 { margin: 2px 0 0; color: #19334b; font-size: 1.45rem; letter-spacing: -.025em; }
+    h3 { margin: 22px 0 8px; font-size: 1.04rem; color: #254761; }
+    p { line-height: 1.72; margin: 9px 0; }
+    ul, ol { padding-left: 22px; line-height: 1.7; }
+    li + li { margin-top: 3px; }
+    .lead { color: #40566b; font-size: 1.03rem; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin: 15px 0; }
+    .card { background: var(--paper); border: 1px solid var(--line); border-radius: 11px; padding: 16px 17px; box-shadow: var(--shadow); }
+    .card h3 { margin: 0 0 7px; }
+    .card p { margin: 0; color: var(--muted); font-size: .92rem; }
+    .callout { margin: 15px 0; padding: 14px 16px; border-left: 4px solid var(--blue); border-radius: 0 8px 8px 0; background: #eaf3fa; color: #294b69; line-height: 1.65; }
+    .callout.warn { border-color: var(--gold); background: #fbf4e8; color: #66512e; }
+    .callout.ok { border-color: var(--teal); background: #e8f5f2; color: #25594f; }
+    .table-wrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--line); border-radius: 9px; background: white; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #e7edf2; text-align: left; vertical-align: top; }
+    th { color: #294761; background: #f1f5f8; font-size: .8rem; text-transform: uppercase; letter-spacing: .045em; }
+    tr:last-child td { border-bottom: 0; }
+    pre { overflow: auto; margin: 12px 0; padding: 15px 17px; border: 1px solid #263c51; border-radius: 9px; color: #dceaf4; background: #14293c; font-size: .86rem; line-height: 1.6; }
+    pre code { padding: 0; color: inherit; background: transparent; }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 15px 0; }
+    .flow span { padding: 8px 10px; border: 1px solid #d5e2eb; border-radius: 7px; background: white; color: #284963; font-size: .84rem; }
+    .flow b { color: #6d879a; }
+    .pill { display: inline-block; margin: 2px 3px 2px 0; padding: 3px 8px; border-radius: 999px; background: #e7eff6; color: #365b78; font-size: .75rem; font-weight: 700; }
+    .footer { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: .84rem; }
+    .mobile-bar { display: none; }
+    .hidden { display: none !important; }
+    @media (max-width: 850px) {
+      .layout { display: block; }
+      aside { position: static; height: auto; padding: 12px 16px; }
+      .brand { margin: 0; }
+      .desktop-brand { display: none; }
+      .mobile-bar { display: flex; align-items: center; justify-content: space-between; }
+      #nav-toggle { border: 1px solid #45617b; border-radius: 7px; padding: 7px 10px; color: white; background: #1c3853; }
+      .nav-body { display: none; padding-top: 13px; }
+      aside.open .nav-body { display: block; }
+      .side-note { display: none; }
+      nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; }
+      .hero { padding-top: 38px; }
+    }
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+      nav { grid-template-columns: 1fr; }
+      .hero::after { right: -220px; }
+      .hero-links { display: grid; justify-items: start; }
+      article { padding-top: 25px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside id="sidebar">
+      <div class="mobile-bar">
+        <div class="brand"><div class="brand-mark" aria-hidden="true">◉</div><div><strong>Radar Wiki</strong><small>Guia de manutenção</small></div></div>
+        <button id="nav-toggle" type="button" aria-expanded="false">Conteúdo ☰</button>
+      </div>
+      <div class="brand desktop-brand"><div class="brand-mark" aria-hidden="true">◉</div><div><strong>Radar Wiki</strong><small>Guia de manutenção</small></div></div>
+      <div class="nav-body" id="nav-body">
+        <label class="search"><span aria-hidden="true">⌕</span><input id="nav-search" type="search" placeholder="Buscar nesta wiki…" aria-label="Buscar seção"></label>
+        <div class="nav-label">Comece aqui</div>
+        <nav aria-label="Navegação da documentação">
+          <ul>
+            <li><a href="#visao-geral">Visão geral</a></li>
+            <li><a href="#inicio-rapido">Instalação e execução</a></li>
+            <li><a href="#arquitetura">Arquitetura</a></li>
+            <li><a href="#fluxo">Fluxo de leitura</a></li>
+            <li><a href="#rainbow">Formato Rainbow 5</a></li>
+            <li><a href="#odim">Formato ODIM HDF5</a></li>
+            <li><a href="#renderizacao">Imagem e calibração</a></li>
+          </ul>
+        </nav>
+        <div class="nav-label">Para quem mantém</div>
+        <nav aria-label="Manutenção e referência">
+          <ul>
+            <li><a href="#arquivos">Arquivos do projeto</a></li>
+            <li><a href="#amostras">Amostras incluídas</a></li>
+            <li><a href="#deploy">Hospedagem Node</a></li>
+            <li><a href="#limites">Limitações conhecidas</a></li>
+            <li><a href="#evolucao">Como evoluir</a></li>
+            <li><a href="#problemas">Solução de problemas</a></li>
+            <li><a href="#referencias">Referências</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="side-note">A aplicação não recebe os arquivos de radar por uma API: o navegador os lê localmente. O Node serve a página e a biblioteca HDF5.</div>
+    </aside>
+
+    <main>
+      <header class="hero">
+        <div class="hero-content">
+          <div class="eyebrow">Documentação técnica · revisão inicial</div>
+          <h1>Visualizador de dados de radar</h1>
+          <p>Um guia navegável para entender, executar e continuar o visualizador de volumes Rainbow 5 e ODIM HDF5. Inclui o caminho dos dados desde o arquivo até cada pixel do canvas.</p>
+          <div class="hero-links">
+            <a class="button primary" href="index.html">◉ Abrir visualizador</a>
+            <a class="button" href="#inicio-rapido">Começar a executar ↓</a>
+          </div>
+        </div>
+      </header>
+
+      <article>
+        <section id="visao-geral" data-search="visao geral objetivo escopo navegador radar chuva">
+          <div class="section-head"><div class="section-icon">01</div><div><h2>Visão geral</h2></div></div>
+          <p class="lead">Este projeto abre arquivos de radar meteorológico no navegador e desenha uma visualização polar simples de refletividade em dBZ.</p>
+          <div class="grid">
+            <div class="card"><h3>O que faz</h3><p>Lê volumes Rainbow 5 (<code>.vol</code>) e volumes ODIM_H5 (<code>.h5</code>/<code>.hdf5</code>), permite escolher um campo e um ângulo de elevação e desenha a varredura em um canvas.</p></div>
+            <div class="card"><h3>Como funciona</h3><p>O navegador processa o arquivo selecionado. Node.js entrega os arquivos estáticos e, no caso HDF5, serve o leitor h5wasm compilado para WebAssembly.</p></div>
+          </div>
+          <div class="callout warn"><strong>Uso pretendido:</strong> inspeção visual básica. A imagem não é um produto calibrado para operação, não é georreferenciada sobre mapa e não deve ser usada sozinha para decisões meteorológicas.</div>
+        </section>
+
+        <section id="inicio-rapido" data-search="instalacao execucao npm node iniciar abrir localhost">
+          <div class="section-head"><div class="section-icon">02</div><div><h2>Instalação e execução</h2></div></div>
+          <p>Requisito: Node.js moderno. Node 18 ou superior é uma base recomendada para compatibilidade com WebAssembly e BigInt. Não há código Python neste projeto.</p>
+          <pre><code>npm install
+npm start</code></pre>
+          <p>Abra <a href="http://localhost:3000">http://localhost:3000</a>, selecione um arquivo e escolha o campo e a elevação. Localmente, o servidor usa a porta 3000; em produção, usa a porta definida por <code>PORT</code> quando disponível.</p>
+          <div class="callout"><strong>Por que iniciar o servidor?</strong> O import ESM de h5wasm precisa ser servido por HTTP no mesmo host. Abrir <code>index.html</code> diretamente como <code>file://</code> funciona para o caminho Rainbow, mas o caminho HDF5 precisa do servidor local.</div>
+          <h3>Dependência principal</h3>
+          <p><code>h5wasm@0.10.3</code> é uma biblioteca JavaScript/WebAssembly que lê a estrutura HDF5 no cliente. O lockfile fixa a versão resolvida. Não há banco de dados, API de upload ou serviço de processamento no servidor.</p>
+        </section>
+
+        <section id="arquitetura" data-search="arquitetura componentes index server npm dependencias">
+          <div class="section-head"><div class="section-icon">03</div><div><h2>Arquitetura</h2></div></div>
+          <div class="flow" aria-label="Fluxo da aplicação"><span>Arquivo escolhido</span><b>→</b><span>Leitor do formato</span><b>→</b><span>Varreduras normalizadas</span><b>→</b><span>Canvas</span></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Parte</th><th>Responsabilidade</th></tr></thead>
+            <tbody>
+              <tr><td><a href="index.html"><code>index.html</code></a></td><td>Interface, leitura dos dois formatos, calibração, escolha de varredura, renderização e mensagens de erro.</td></tr>
+              <tr><td><code>server.mjs</code></td><td>Servidor HTTP pequeno em Node. Entrega a página e apenas os arquivos de distribuição de h5wasm que ela importa.</td></tr>
+              <tr><td><code>package.json</code></td><td>Define o comando <code>npm start</code> e a dependência h5wasm.</td></tr>
+              <tr><td><code>package-lock.json</code></td><td>Registra a árvore e as versões resolvidas das dependências npm.</td></tr>
+              <tr><td><code>node_modules/</code></td><td>Dependências instaladas localmente; é gerado por <code>npm install</code>, não deve ser editado manualmente.</td></tr>
+              <tr><td><code>*.vol</code>, <code>*.h5</code></td><td>Amostras de dados meteorológicos. Não são código e não precisam ser enviados ao servidor para renderizar.</td></tr>
+            </tbody>
+          </table></div>
+          <p>O modelo comum usado pelo desenho é uma varredura com ângulo fixo, matrizes de <code>raios × bins</code>, ângulo de cada raio, passo de distância, escala, offset e códigos de dados ausentes. Os leitores convertem cada formato para essa estrutura antes de desenhar.</p>
+        </section>
+
+        <section id="fluxo" data-search="fluxo leitura upload file arraybuffer formato normalizar">
+          <div class="section-head"><div class="section-icon">04</div><div><h2>Fluxo de leitura</h2></div></div>
+          <ol>
+            <li>O evento <code>change</code> do seletor recebe o objeto <code>File</code> escolhido.</li>
+            <li>A extensão <code>.h5</code>/<code>.hdf5</code> escolhe o parser ODIM; outros nomes seguem o parser Rainbow.</li>
+            <li>O leitor obtém metadados, raios, bins, ângulos e dados físicos/calibrados, mantendo os códigos de ausência separados.</li>
+            <li>Os nomes de campo e de elevação populam os seletores.</li>
+            <li>Ao trocar campo ou elevação, o renderer mapeia cada pixel do canvas a um raio e a um bin e aplica a paleta.</li>
+          </ol>
+          <h3>Funções para localizar no código</h3>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Função</th><th>O que faz</th></tr></thead>
+            <tbody>
+              <tr><td><code>readBlob</code></td><td>Localiza e descompacta um bloco binário Rainbow pelo identificador.</td></tr>
+              <tr><td><code>parseRainbowVolume</code></td><td>Lê o XML inicial do volume, interpreta as fatias e seus blocos <code>dBZ</code>.</td></tr>
+              <tr><td><code>parseOdimH5</code></td><td>Importa h5wasm, abre o HDF5, percorre <code>datasetN/dataM</code> e seleciona <code>TH</code>/<code>DBZH</code>.</td></tr>
+              <tr><td><code>colorFor</code></td><td>Interpola uma cor para o valor dBZ usando os pontos definidos em <code>palette</code>.</td></tr>
+              <tr><td><code>render</code></td><td>Faz a conversão polar para raster no canvas e sobrepõe anéis de distância.</td></tr>
+              <tr><td><code>renderSelected</code></td><td>Resolve a seleção atual de campo e elevação e chama o renderer.</td></tr>
+            </tbody>
+          </table></div>
+        </section>
+
+        <section id="rainbow" data-search="rainbow 5 vol xml blob qt deflate big endian raio">
+          <div class="section-head"><div class="section-icon">05</div><div><h2>Formato Rainbow 5 (.vol)</h2></div></div>
+          <p>Um arquivo Rainbow não é um documento XML puro. Ele começa com um cabeçalho XML, que descreve o volume, os cortes e os blocos <code>BLOB</code>; em seguida há dados binários, muitas vezes comprimidos. O leitor extrai o XML até <code>&lt;/volume&gt;</code> e procura blocos pelo atributo <code>blobid</code>.</p>
+          <h3>Passos de decodificação</h3>
+          <ol>
+            <li>Metadados como tipo, elevação, quantidade de raios/bins, alcance e os campos habilitados vêm do XML.</li>
+            <li>O cabeçalho <code>BLOB</code> fornece tamanho, compressão e identificador. Na compressão Rainbow <code>qt</code>, os primeiros 4 bytes informam o tamanho descomprimido e o restante usa fluxo zlib/deflate.</li>
+            <li>Ângulos de início/fim têm profundidade de 16 bits; o leitor usa inteiros big-endian e converte cada valor pela escala <code>360 / 2^16</code>.</li>
+            <li>Para <code>dBZ</code> de 8 bits, o arquivo define mínimo e máximo. O leitor transforma o valor armazenado em dBZ usando a escala e o offset derivados desses limites.</li>
+          </ol>
+          <div class="callout warn">O parser atual exige profundidade <code>8</code> para o bloco <code>dBZ</code> e espera os metadados de raios, bins e ângulos que aparecem nas amostras. Outros campos/profundidades ainda não são tratados.</div>
+        </section>
+
+        <section id="odim" data-search="odim hdf5 h5 dataset pvol quantity gain offset nodata undetect">
+          <div class="section-head"><div class="section-icon">06</div><div><h2>Formato ODIM HDF5 (.h5)</h2></div></div>
+          <p>O arquivo amostral declara <code>ODIM_H5/V2_3</code> e o objeto <code>PVOL</code>. ODIM armazena metadados como atributos de grupos HDF5 e cada varredura em um grupo <code>/datasetN</code>.</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Caminho</th><th>Conteúdo usado</th></tr></thead>
+            <tbody>
+              <tr><td><code>/what</code></td><td>Objeto, fonte, data, hora e versão do produto.</td></tr>
+              <tr><td><code>/where</code></td><td>Latitude, longitude e altitude do radar.</td></tr>
+              <tr><td><code>/datasetN/where</code></td><td>Elevação, raios, bins, escala e distância inicial do corte.</td></tr>
+              <tr><td><code>/datasetN/how</code></td><td>Ângulos de início/fim e atributos de varredura, incluindo <code>startazA</code> e <code>stopazA</code>.</td></tr>
+              <tr><td><code>/datasetN/dataM/what</code></td><td>Quantidade meteorológica e atributos de calibração <code>gain</code>, <code>offset</code>, <code>nodata</code> e <code>undetect</code>.</td></tr>
+              <tr><td><code>/datasetN/dataM/data</code></td><td>Matriz binária de raios × bins lida pelo h5wasm.</td></tr>
+            </tbody>
+          </table></div>
+          <p>O parser aceita volumes <code>PVOL</code> com dados polares de raio por bin. No momento seleciona somente <code>TH</code> e <code>DBZH</code>, que são quantidades de refletividade horizontal em dBZ; TH é a refletividade total não corrigida e DBZH a corrigida. Os valores físicos são <code>valor = amostra × gain + offset</code>. <code>nodata</code> e <code>undetect</code> são desenhados transparentes.</p>
+          <p><code>rscale</code> é lido em metros e convertido para quilômetros. <code>rstart</code> é usado para posicionar o primeiro gate; a renderização é uma representação visual simples do espaço polar.</p>
+          <div class="callout">O h5wasm executa o leitor HDF5/WebAssembly no navegador. A página escreve os bytes do arquivo escolhido em um sistema de arquivos virtual temporário, lê os datasets e fecha/remove o arquivo virtual no fim do processamento.</div>
+        </section>
+
+        <section id="renderizacao" data-search="renderizacao canvas azimute pixels paleta escala imagem dBZ">
+          <div class="section-head"><div class="section-icon">07</div><div><h2>Imagem e calibração</h2></div></div>
+          <p>O canvas tem resolução interna de <code>800 × 800</code> e ocupa aproximadamente 94% do diâmetro como área útil. Para cada pixel dentro do círculo, o código calcula sua distância ao centro e seu azimute, converte a distância ao índice de bin e escolhe o raio mais próximo.</p>
+          <ul>
+            <li>Azimute zero aponta para cima; o ângulo cresce no sentido horário.</li>
+            <li>Uma tabela pré-calculada aproxima o raio a cada 0,25°.</li>
+            <li>O valor físico usa os parâmetros de escala e offset do arquivo; códigos ausentes ficam transparentes.</li>
+            <li>A paleta é interpolada entre pontos de −10 a 70 dBZ; os anéis de 60, 120, 180 e 240 km são mostrados se couberem no alcance.</li>
+          </ul>
+          <div class="callout warn">A legenda visual atual é fixa e simplificada. Ela não muda para outra unidade. Por isso só mostramos campos dBZ; adicionar velocidade, ZDR, KDP ou correlação exige legenda, unidades, faixa e paleta próprias.</div>
+        </section>
+
+        <section id="arquivos" data-search="arquivos estrutura app servidor node package">
+          <div class="section-head"><div class="section-icon">08</div><div><h2>Arquivos do projeto</h2></div></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Arquivo</th><th>Quando alterar</th></tr></thead>
+            <tbody>
+              <tr><td><a href="index.html"><code>index.html</code></a></td><td>Interface e lógica do leitor/renderizador. Atualmente HTML, CSS e JavaScript estão no mesmo arquivo.</td></tr>
+              <tr><td><a href="server.mjs"><code>server.mjs</code></a></td><td>Rotas estáticas, endereço/porta e política de arquivos acessíveis pelo servidor.</td></tr>
+              <tr><td><a href="package.json"><code>package.json</code></a></td><td>Dependências e comandos npm.</td></tr>
+              <tr><td><a href="package-lock.json"><code>package-lock.json</code></a></td><td>Lockfile. Atualize junto de <code>package.json</code> ao mudar versões.</td></tr>
+              <tr><td><code>2025121512480400dBZ.vol</code></td><td>Amostra Rainbow 5 do radar de Chapecó.</td></tr>
+              <tr><td><code>dados_odin.h5</code></td><td>Amostra ODIM HDF5 do radar palegre, incluída para inspecionar e exercitar o leitor.</td></tr>
+            </tbody>
+          </table></div>
+        </section>
+
+        <section id="amostras" data-search="amostras chapeco palegre porto alegre dados arquivos metadados">
+          <div class="section-head"><div class="section-icon">09</div><div><h2>Amostras incluídas</h2></div></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Amostra</th><th>Metadados verificados</th><th>Observação</th></tr></thead>
+            <tbody>
+              <tr><td><code>2025121512480400dBZ.vol</code></td><td>Rainbow 5.49.9; volume dBZ; 14 elevações; até 240 km; 360 raios. Os cortes têm até 960 bins.</td><td>O cabeçalho informa sensor Chapecó e horário de coleta em 15/12/2025.</td></tr>
+              <tr><td><code>dados_odin.h5</code></td><td>ODIM_H5 2.3; produto PVOL; 13 elevações de 0,2° a 19°; 360 raios × 558 bins; escala radial de 250 m.</td><td>A fonte é <code>RAD:palegre</code>, localização próxima a Porto Alegre (lat −30,0796; lon −51,1875), não Chapecó. Os campos incluem TH, DBZH, TV, DBZV, VRADH, ZDR, KDP e outros.</td></tr>
+            </tbody>
+          </table></div>
+          <p>Os valores acima foram lidos dos metadados presentes nos arquivos. Nomes de estação/fonte e coordenadas vêm do próprio arquivo e podem ser inconsistentes ou abreviados; verifique-os antes de usar em análises com posição geográfica.</p>
+        </section>
+
+        <section id="deploy" data-search="hospedagem deploy servidor node PORT HOST producao">
+          <div class="section-head"><div class="section-icon">10</div><div><h2>Hospedagem Node</h2></div></div>
+          <p>A aplicação é adequada a hosts Node que permitem servir uma página estática e os arquivos locais de distribuição de h5wasm. O processamento do HDF5 ocorre no browser; não é necessário enviar o volume para o servidor.</p>
+          <div class="callout warn"><strong>Configuração do servidor:</strong> <code>server.mjs</code> escuta em <code>0.0.0.0</code>, usa <code>process.env.PORT</code> quando definido e assume a porta <code>3000</code> localmente.</div>
+          <p>O host precisa preservar os caminhos relativos usados pelo import <code>/node_modules/h5wasm/dist/esm/hdf5_hl.js</code> e permitir que os módulos da biblioteca carreguem seus arquivos JavaScript auxiliares. Não publique o conteúdo inteiro de <code>node_modules</code>; o servidor atual limita a rota à pasta <code>h5wasm/dist</code>.</p>
+          <h3>Cuidados antes de publicar</h3>
+          <ul>
+            <li>Restringir o servidor ao conteúdo público necessário e manter o tratamento contra traversal de caminhos.</li>
+            <li>Usar HTTPS em ambientes públicos, manter Node/h5wasm atualizados e revisar o lockfile.</li>
+            <li>Configurar corretamente <code>PORT</code>, host e health checks do provedor.</li>
+            <li>Confirmar suporte do navegador alvo a módulos ES, WebAssembly, <code>DecompressionStream('deflate')</code> e Canvas 2D.</li>
+          </ul>
+        </section>
+
+        <section id="limites" data-search="limites compatibilidade precisão faltantes webassembly navegador">
+          <div class="section-head"><div class="section-icon">11</div><div><h2>Limitações conhecidas</h2></div></div>
+          <ul>
+            <li>O parser HDF5 cobre volumes polares <code>PVOL</code> e apenas as quantidades <code>TH</code> e <code>DBZH</code>. Produtos compostos, outros produtos ODIM e outros momentos não são desenhados.</li>
+            <li>O parser Rainbow espera <code>dBZ</code> com profundidade de 8 bits e os blobs start/stop angle. Outras profundidades ou tipos exigem implementação explícita.</li>
+            <li>O renderer usa a geometria polar plana; não corrige curvatura terrestre, altura do feixe, relevo, projeção cartográfica, gaps de varredura ou resolução angular real de cada raio.</li>
+            <li>A seleção de raio usa o mais próximo em vez de desenhar os limites individuais de cada pulso; a imagem é uma aproximação de tela.</li>
+            <li>A legenda e o conjunto de anéis são fixos; o dBZ de TH é não corrigido, enquanto DBZH é corrigido. Isso precisa continuar explícito para quem interpreta a imagem.</li>
+            <li>Não há testes automatizados nem pipeline de build configurados neste momento.</li>
+          </ul>
+        </section>
+
+        <section id="evolucao" data-search="evoluir manutencao novo formato parser campo teste modular">
+          <div class="section-head"><div class="section-icon">12</div><div><h2>Como evoluir o projeto</h2></div></div>
+          <h3>Adicionar outro formato</h3>
+          <ol>
+            <li>Implemente um parser que receba um <code>File</code> do navegador.</li>
+            <li>Normalize o resultado para a mesma forma: metadados do volume, lista de varreduras, campos e geometria radial.</li>
+            <li>Adicione um identificador confiável para selecionar o parser. Hoje a decisão usa a extensão do arquivo.</li>
+            <li>Conserve os códigos <code>nodata</code>/<code>undetect</code> e a calibração específica do formato.</li>
+            <li>Documente unidades, orientação angular, alcance, faixas e limites. Inclua uma amostra representativa se puder ser distribuída.</li>
+          </ol>
+          <h3>Adicionar um campo meteorológico</h3>
+          <p>Não basta colocar a quantidade no seletor: determine a unidade e a transformação, defina os valores ausentes, crie uma paleta/faixa coerente e mude o título da legenda. Velocidade radial, por exemplo, usa m/s e uma escala divergente diferente da refletividade dBZ.</p>
+          <h3>Próximas melhorias recomendadas</h3>
+          <div class="grid">
+            <div class="card"><h3>Separar responsabilidades</h3><p>Mover UI, leitores Rainbow/ODIM e renderer para módulos ES separados, mantendo <code>index.html</code> como estrutura da página.</p></div>
+            <div class="card"><h3>Dar rastreabilidade</h3><p>Mostrar radar, coordenadas, data/hora, campo, elevação e unidades em uma legenda/exportação da imagem.</p></div>
+            <div class="card"><h3>Validar matematicamente</h3><p>Comparar dados e pixels com arquivos de referência validados por ferramentas de radar e documentar a convenção de ranges/ângulos.</p></div>
+            <div class="card"><h3>Planejar publicação</h3><p>Parametrizar host/porta, definir versão mínima de Node e adicionar instruções de implantação do provedor escolhido.</p></div>
+          </div>
+        </section>
+
+        <section id="problemas" data-search="problemas erros solução import node npm browser h5 vol">
+          <div class="section-head"><div class="section-icon">13</div><div><h2>Solução de problemas</h2></div></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Sintoma</th><th>O que conferir</th></tr></thead>
+            <tbody>
+              <tr><td>Erro ao importar HDF5</td><td>Execute <code>npm install</code>, inicie com <code>npm start</code> e abra pelo endereço HTTP local, não por <code>file://</code>.</td></tr>
+              <tr><td>Erro de estrutura ODIM</td><td>Confirme que o arquivo tem <code>/what/object = PVOL</code>, grupos <code>datasetN</code> e campos de refletividade <code>TH</code> ou <code>DBZH</code>.</td></tr>
+              <tr><td>Arquivo HDF5 abre mas não tem campo</td><td>O arquivo pode ser outro produto ou não incluir esses dois momentos. Hoje os outros campos não são renderizados.</td></tr>
+              <tr><td>Arquivo .vol não abre</td><td>Confirme que é Rainbow 5, que o bloco <code>dBZ</code> tem depth 8, e que o navegador suporta <code>DecompressionStream</code> com deflate.</td></tr>
+              <tr><td>Canvas aparece vazio</td><td>Veja se os dados são ausentes/undetect, se a escala e os ângulos foram lidos e confira Console/Network nas ferramentas do navegador.</td></tr>
+              <tr><td>Erro 404 ao carregar h5wasm</td><td>Confirme que <code>node_modules/h5wasm/dist/</code> existe e que o servidor ainda libera essa rota.</td></tr>
+            </tbody>
+          </table></div>
+          <p>O status acima do canvas mostra erros de leitura compreensíveis; para falhas inesperadas, o console do browser é a primeira fonte de detalhes.</p>
+        </section>
+
+        <section id="referencias" data-search="referencias links documentação rainbow odim h5wasm hdf5">
+          <div class="section-head"><div class="section-icon">14</div><div><h2>Referências técnicas</h2></div></div>
+          <ul>
+            <li><a href="https://docs.openradarscience.org/projects/xradar/en/v0.6.1/_modules/xradar/io/backends/rainbow.html">xradar: leitor Rainbow 5</a> — cabeçalho, blobs, descompressão, profundidade e escalas usados como referência de formato.</li>
+            <li><a href="https://www.eumetnet.eu/wp-content/uploads/2019/05/OPERA-ODIM_H5-v2.3.pdf">EUMETNET OPERA: especificação ODIM_H5 2.3</a> — estrutura do produto e identificadores de quantidades como TH e DBZH.</li>
+            <li><a href="https://github.com/usnistgov/h5wasm">h5wasm (NIST)</a> — leitor/escritor HDF5 para JavaScript/WebAssembly e exemplos de leitura no browser/Node.</li>
+            <li><a href="https://docs.openradarscience.org/projects/xradar/en/stable/io.html">xradar: I/O de radar</a> — contexto dos formatos e leitores de radar da comunidade Open Radar.</li>
+          </ul>
+          <div class="footer">Wiki local do projeto. Atualize esta página sempre que alterar o formato normalizado, o servidor, os campos aceitos ou as convenções de calibração. Última revisão do conteúdo: novembro de 2026.</div>
+        </section>
+      </article>
+    </main>
+  </div>
+  <script>
+    const sidebar = document.querySelector('#sidebar');
+    const toggle = document.querySelector('#nav-toggle');
+    const search = document.querySelector('#nav-search');
+    const navLinks = [...document.querySelectorAll('nav a')];
+    const sections = [...document.querySelectorAll('article section')];
+
+    toggle?.addEventListener('click', () => {
+      const open = sidebar.classList.toggle('open');
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+
+    search?.addEventListener('input', () => {
+      const query = search.value.trim().toLocaleLowerCase('pt-BR');
+      for (const link of navLinks) {
+        const section = document.querySelector(link.getAttribute('href'));
+        const text = `${link.textContent} ${section?.textContent || ''} ${section?.dataset.search || ''}`.toLocaleLowerCase('pt-BR');
+        link.parentElement.classList.toggle('hidden', Boolean(query) && !text.includes(query));
+      }
+    });
+
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+      if (!visible) return;
+      for (const link of navLinks) link.classList.toggle('active', link.hash === `#${visible.target.id}`);
+    }, { rootMargin: '-12% 0px -68% 0px', threshold: [0, .25, .5] });
+    for (const section of sections) observer.observe(section);
+  </script>
+</body>
+</html>

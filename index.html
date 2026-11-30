@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visualizador de radar meteorológico</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #10151c; color: #e7edf5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 28px 16px; }
+    main { width: min(920px, 100%); margin: auto; }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    p { color: #aab7c7; margin: 0 0 20px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
+    label { display: grid; gap: 6px; color: #b9c5d3; font-size: .9rem; }
+    input, select { color: inherit; background: #1b2531; border: 1px solid #3a4a5c; border-radius: 6px; padding: 9px 10px; }
+    .status { min-height: 1.4em; color: #b9c5d3; font-size: .9rem; }
+    .panel { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 18px; align-items: center; background: #151d27; border: 1px solid #293644; border-radius: 10px; padding: 16px; }
+    canvas { display: block; width: 100%; max-width: 680px; height: auto; margin: auto; background: #0c1218; border-radius: 50%; }
+    .legend { display: grid; gap: 8px; color: #b9c5d3; font-size: .85rem; }
+    .legend strong { color: #e7edf5; }
+    .scale { height: 180px; width: 18px; border-radius: 9px; background: linear-gradient(to top, #263746, #1857b7, #13b8d1, #19a64a, #e5d820, #ed8420, #d52c26, #e546c1); }
+    .legend-row { display: flex; gap: 9px; align-items: stretch; }
+    .ticks { display: flex; flex-direction: column; justify-content: space-between; }
+    .foot { margin-top: 12px; font-size: .8rem; color: #8493a4; }
+    @media (max-width: 640px) { .panel { grid-template-columns: 1fr; } .legend-row { justify-content: center; } .scale { height: 140px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Visualizador de radar meteorológico</h1>
+    <p>Imagem básica de refletividade em arquivos Rainbow 5 (.vol) e ODIM HDF5 (.h5). <a href="/wiki">Abrir wiki técnica do projeto</a>.</p>
+    <div class="controls">
+      <label>Arquivo de radar <input id="file" type="file" accept=".vol,.h5,.hdf5,application/octet-stream"></label>
+      <label>Campo <select id="field" disabled><option>Selecione um arquivo</option></select></label>
+      <label>Elevação <select id="elevation" disabled><option>Selecione um arquivo</option></select></label>
+    </div>
+    <div id="status" class="status" role="status">Escolha um arquivo .vol ou .h5 para começar.</div>
+    <section class="panel">
+      <canvas id="radar" width="800" height="800" aria-label="Imagem de refletividade do radar"></canvas>
+      <div class="legend">
+        <strong>Refletividade (dBZ)</strong>
+        <div class="legend-row"><div class="scale"></div><div class="ticks"><span>60+</span><span>50</span><span>40</span><span>30</span><span>20</span><span>10</span><span>0</span></div></div>
+        <span>Azimute: norte para cima</span>
+      </div>
+    </section>
+    <div class="foot">Para abrir .h5: execute <code>npm install</code> e <code>npm start</code>, depois acesse <code>http://localhost:3000</code>. Imagem para inspeção visual.</div>
+  </main>
+  <script>
+    const fileInput = document.querySelector('#file');
+    const fieldSelect = document.querySelector('#field');
+    const elevationSelect = document.querySelector('#elevation');
+    const status = document.querySelector('#status');
+    const canvas = document.querySelector('#radar');
+    const ctx = canvas.getContext('2d');
+    let sweeps = [];
+    let fieldNames = [];
+
+    const palette = [
+      [-10, [38, 55, 70]], [0, [38, 75, 145]], [10, [24, 105, 210]],
+      [20, [19, 184, 209]], [30, [25, 166, 74]], [40, [229, 216, 32]],
+      [50, [237, 132, 32]], [60, [213, 44, 38]], [70, [229, 70, 193]]
+    ];
+
+    function findBytes(bytes, text, from = 0) {
+      const needle = new TextEncoder().encode(text);
+      outer: for (let i = from; i <= bytes.length - needle.length; i++) {
+        for (let j = 0; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
+        return i;
+      }
+      return -1;
+    }
+
+    function attr(element, name, fallback = null) {
+      const value = element?.getAttribute(name);
+      return value === null || value === '' ? fallback : value;
+    }
+
+    function headerNumber(slice, pargroup, name, fallback) {
+      const value = slice.querySelector(name)?.textContent || pargroup.querySelector(name)?.textContent;
+      return value ? Number(value) : fallback;
+    }
+
+    async function readBlob(bytes, blobId) {
+      const marker = `<BLOB blobid="${blobId}"`;
+      const start = findBytes(bytes, marker);
+      if (start < 0) throw new Error(`Bloco binário ${blobId} não encontrado.`);
+      let end = start;
+      while (end < bytes.length && bytes[end] !== 62) end++;
+      if (end === bytes.length) throw new Error(`Cabeçalho do bloco ${blobId} incompleto.`);
+      const header = new TextDecoder('ascii').decode(bytes.subarray(start, end + 1));
+      const size = Number(header.match(/\bsize="(\d+)"/)?.[1]);
+      const compression = header.match(/\bcompression="([^"]+)"/)?.[1];
+      if (!Number.isFinite(size)) throw new Error(`Tamanho inválido no bloco ${blobId}.`);
+      let dataStart = end + 1;
+      if (bytes[dataStart] === 10) dataStart++;
+      else if (bytes[dataStart] === 13 && bytes[dataStart + 1] === 10) dataStart += 2;
+      const packed = bytes.subarray(dataStart, dataStart + size);
+      if (packed.length !== size) throw new Error(`Bloco ${blobId} está truncado.`);
+      if (compression !== 'qt') return packed;
+      if (packed.length < 4) throw new Error(`Bloco comprimido ${blobId} é inválido.`);
+      const expected = new DataView(packed.buffer, packed.byteOffset, 4).getUint32(0, false);
+      if (!('DecompressionStream' in window)) throw new Error('Este navegador não oferece descompressão deflate. Tente uma versão recente do Chrome ou Edge.');
+      const stream = new Blob([packed.subarray(4)]).stream().pipeThrough(new DecompressionStream('deflate'));
+      const unpacked = new Uint8Array(await new Response(stream).arrayBuffer());
+      if (unpacked.length !== expected) throw new Error(`Tamanho descomprimido incorreto no bloco ${blobId}.`);
+      return unpacked;
+    }
+
+    async function parseRainbowVolume(file) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const closeAt = findBytes(bytes, '</volume>');
+      if (closeAt < 0) throw new Error('Não encontrei o cabeçalho Rainbow 5 neste arquivo.');
+      const xml = new TextDecoder('utf-8').decode(bytes.subarray(0, closeAt + '</volume>'.length));
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      if (doc.querySelector('parsererror')) throw new Error('O cabeçalho XML do volume não pôde ser lido.');
+      const volume = doc.documentElement;
+      const scan = volume.querySelector('scan');
+      const pargroup = scan?.querySelector('pargroup');
+      const sliceNodes = [...(scan?.children || [])].filter(node => node.tagName === 'slice');
+      if (!sliceNodes.length) throw new Error('Este volume não contém cortes de elevação.');
+
+      const parsed = [];
+      for (let i = 0; i < sliceNodes.length; i++) {
+        const slice = sliceNodes[i];
+        const data = slice.querySelector('slicedata');
+        const raw = data?.querySelector('rawdata');
+        if (!raw || attr(raw, 'type') !== 'dBZ') continue;
+        const rays = Number(attr(raw, 'rays'));
+        const bins = Number(attr(raw, 'bins'));
+        const depth = Number(attr(raw, 'depth'));
+        if (depth !== 8) throw new Error(`O corte ${i + 1} usa ${depth} bits; este visualizador básico espera 8 bits.`);
+        const dataBytes = await readBlob(bytes, attr(raw, 'blobid'));
+        if (dataBytes.length < rays * bins) throw new Error(`Dados incompletos no corte ${i + 1}.`);
+        const angleNodes = [...data.querySelectorAll('rayinfo')];
+        const startNode = angleNodes.find(node => attr(node, 'refid') === 'startangle');
+        const stopNode = angleNodes.find(node => attr(node, 'refid') === 'stopangle');
+        if (!startNode || !stopNode) throw new Error(`Ângulos do corte ${i + 1} não encontrados.`);
+        const startBytes = await readBlob(bytes, attr(startNode, 'blobid'));
+        const stopBytes = await readBlob(bytes, attr(stopNode, 'blobid'));
+        const starts = new DataView(startBytes.buffer, startBytes.byteOffset, startBytes.byteLength);
+        const stops = new DataView(stopBytes.buffer, stopBytes.byteOffset, stopBytes.byteLength);
+        const angles = new Float32Array(rays);
+        for (let ray = 0; ray < rays; ray++) {
+          let a = starts.getUint16(ray * 2, false) * 360 / 65536;
+          let b = stops.getUint16(ray * 2, false) * 360 / 65536;
+          if (b < a && a - b > 180) b += 360;
+          angles[ray] = ((a + b) / 2) % 360;
+        }
+        parsed.push({
+          index: i,
+          angle: Number(attr(slice, 'posangle', slice.querySelector('posangle')?.textContent)),
+          fields: {
+            dBZ: {
+              rays, bins, values: dataBytes.subarray(0, rays * bins), angles,
+              scale: (Number(attr(raw, 'max')) - Number(attr(raw, 'min'))) / (2 ** depth - 2),
+              offset: Number(attr(raw, 'min')) - (Number(attr(raw, 'max')) - Number(attr(raw, 'min'))) / (2 ** depth - 2),
+              nodata: 0, undetect: 0,
+              stepKm: headerNumber(slice, pargroup, 'rangestep', 0.25),
+              startKm: headerNumber(slice, pargroup, 'start_range', 0)
+            }
+          }
+        });
+      }
+      if (!parsed.length) throw new Error('Não encontrei dados dBZ neste volume.');
+      const sensor = volume.querySelector('sensorinfo');
+      return {
+        parsed,
+        fields: ['dBZ'],
+        info: [sensor?.getAttribute('name') || 'Radar', scan.getAttribute('datetimehighaccuracy') || scan.getAttribute('date')].filter(Boolean).join(' · ')
+      };
+    }
+
+    function h5Attribute(object, name, fallback = null) {
+      const value = object?.attrs?.[name]?.value;
+      return value === undefined || value === null ? fallback : value;
+    }
+
+    function numeric(value) {
+      return typeof value === 'bigint' ? Number(value) : Number(value);
+    }
+
+    function sortedDatasetNames(names, prefix) {
+      return names.filter(name => new RegExp(`^${prefix}\\d+$`).test(name)).sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
+    }
+
+    async function parseOdimH5(file) {
+      let library;
+      try {
+        library = await import('/node_modules/h5wasm/dist/esm/hdf5_hl.js');
+      } catch {
+        throw new Error('Para ler HDF5, inicie o servidor local com "node server.mjs" e abra http://localhost:3000.');
+      }
+      const h5wasm = library.default || library;
+      await h5wasm.ready;
+      const { FS } = await h5wasm.ready;
+      const virtualPath = `/radar-${Date.now()}.h5`;
+      FS.writeFile(virtualPath, new Uint8Array(await file.arrayBuffer()));
+      let h5;
+      try {
+        h5 = new h5wasm.File(virtualPath, 'r');
+        const rootWhat = h5.get('/what');
+        const rootWhere = h5.get('/where');
+        const rootHow = h5.get('/how');
+        if (h5Attribute(rootWhat, 'object') !== 'PVOL') throw new Error('Este HDF5 não é um volume polar ODIM (object=PVOL).');
+        const datasetNames = sortedDatasetNames(h5.get('/').keys(), 'dataset');
+        if (!datasetNames.length) throw new Error('Não encontrei cortes de varredura no arquivo HDF5.');
+        const parsed = [];
+        for (let i = 0; i < datasetNames.length; i++) {
+          const base = `/${datasetNames[i]}`;
+          const where = h5.get(`${base}/where`);
+          const how = h5.get(`${base}/how`);
+          const rays = numeric(h5Attribute(where, 'nrays', 0));
+          const bins = numeric(h5Attribute(where, 'nbins', 0));
+          const starts = h5Attribute(how, 'startazA');
+          const stops = h5Attribute(how, 'stopazA');
+          if (!rays || !bins || !starts || !stops) continue;
+          const angles = new Float32Array(rays);
+          for (let ray = 0; ray < rays; ray++) {
+            let a = Number(starts[ray]);
+            let b = Number(stops[ray]);
+            if (b < a && a - b > 180) b += 360;
+            angles[ray] = ((a + b) / 2) % 360;
+          }
+          const fields = {};
+          const dataNames = sortedDatasetNames(h5.get(base).keys(), 'data');
+          for (const dataName of dataNames) {
+            const dataPath = `${base}/${dataName}`;
+            const what = h5.get(`${dataPath}/what`);
+            const quantity = String(h5Attribute(what, 'quantity', ''));
+            if (!['TH', 'DBZH'].includes(quantity)) continue;
+            const dataset = h5.get(`${dataPath}/data`);
+            if (dataset.shape[0] !== rays || dataset.shape[1] !== bins) continue;
+            const metadata = dataset.value;
+            const raw = h5Attribute(what, 'nodata', 0);
+            const undetect = h5Attribute(what, 'undetect', 1);
+            fields[quantity] = {
+              rays, bins, values: metadata,
+              angles,
+              scale: numeric(h5Attribute(what, 'gain', 1)),
+              offset: numeric(h5Attribute(what, 'offset', 0)),
+              nodata: numeric(raw), undetect: numeric(undetect),
+              stepKm: numeric(h5Attribute(where, 'rscale', 250)) / 1000,
+              startKm: numeric(h5Attribute(where, 'rstart', 0))
+            };
+          }
+          if (Object.keys(fields).length) parsed.push({
+            index: i,
+            angle: numeric(h5Attribute(where, 'elangle', NaN)),
+            fields
+          });
+        }
+        if (!parsed.length) throw new Error('Não encontrei campos de refletividade TH ou DBZH.');
+        const availableFields = [...new Set(parsed.flatMap(sweep => Object.keys(sweep.fields)))];
+        const source = String(h5Attribute(rootWhat, 'source', 'Radar'));
+        const date = String(h5Attribute(rootWhat, 'date', ''));
+        const time = String(h5Attribute(rootWhat, 'time', ''));
+        const latitude = h5Attribute(rootWhere, 'lat');
+        const longitude = h5Attribute(rootWhere, 'lon');
+        const elevationAngles = parsed.map(sweep => Number.isFinite(sweep.angle) ? sweep.angle.toFixed(1) : '?').join(', ');
+        return {
+          parsed,
+          fields: availableFields,
+          info: `${source} · ${date} ${time} · ${parsed.length} elevações (${elevationAngles}°) · ${latitude}, ${longitude}`
+        };
+      } finally {
+        h5?.close();
+        try { FS.unlink(virtualPath); } catch {}
+      }
+    }
+
+    function colorFor(dbz) {
+      if (dbz <= 0) return [38, 75, 145];
+      for (let i = 1; i < palette.length; i++) {
+        const [hi, hc] = palette[i];
+        if (dbz <= hi) {
+          const [lo, lc] = palette[i - 1];
+          const t = Math.max(0, Math.min(1, (dbz - lo) / (hi - lo)));
+          return lc.map((v, k) => Math.round(v + (hc[k] - v) * t));
+        }
+      }
+      return palette[palette.length - 1][1];
+    }
+
+    function render(sweep) {
+      if (!sweep) return;
+      const size = canvas.width;
+      const image = ctx.createImageData(size, size);
+      const pixels = image.data;
+      const center = (size - 1) / 2;
+      const radius = size * 0.47;
+      const maxKm = sweep.startKm + sweep.bins * sweep.stepKm;
+      const rayForAngle = new Uint16Array(1440);
+      for (let slot = 0; slot < rayForAngle.length; slot++) {
+        const angle = slot / 4;
+        let best = 0, distance = 360;
+        for (let r = 0; r < sweep.rays; r++) {
+          const delta = Math.abs(((angle - sweep.angles[r] + 540) % 360) - 180);
+          if (delta < distance) { distance = delta; best = r; }
+        }
+        rayForAngle[slot] = best;
+      }
+      const scale = sweep.scale;
+      const offset = sweep.offset;
+      for (let y = 0; y < size; y++) {
+        const dy = center - y;
+        for (let x = 0; x < size; x++) {
+          const dx = x - center;
+          const distance = Math.hypot(dx, dy);
+          if (distance > radius) continue;
+          const km = distance / radius * maxKm;
+          const bin = Math.floor((km - sweep.startKm) / sweep.stepKm);
+          if (bin < 0 || bin >= sweep.bins) continue;
+          let bearing = Math.atan2(dx, dy) * 180 / Math.PI;
+          if (bearing < 0) bearing += 360;
+          const ray = rayForAngle[Math.round(bearing * 4) % 1440];
+          const raw = sweep.values[ray * sweep.bins + bin];
+          if (raw === sweep.nodata || raw === sweep.undetect) continue;
+          const dbz = raw * scale + offset;
+          const [r, g, b] = colorFor(dbz);
+          const p = (y * size + x) * 4;
+          pixels[p] = r; pixels[p + 1] = g; pixels[p + 2] = b; pixels[p + 3] = 255;
+        }
+      }
+      ctx.clearRect(0, 0, size, size);
+      ctx.putImageData(image, 0, 0);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(220,235,245,.45)'; ctx.lineWidth = 1;
+      ctx.fillStyle = '#d8e3ec'; ctx.font = '12px system-ui';
+      for (const km of [60, 120, 180, 240].filter(k => k < maxKm)) {
+        const r = radius * km / maxKm;
+        ctx.beginPath(); ctx.arc(center, center, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillText(`${km} km`, center + 4, center - r - 3);
+      }
+      ctx.restore();
+    }
+
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      status.textContent = 'Lendo volume e descompactando os dados…';
+      elevationSelect.disabled = true;
+      try {
+        const isH5 = /\.(h5|hdf5)$/i.test(file.name);
+        const volume = isH5 ? await parseOdimH5(file) : await parseRainbowVolume(file);
+        sweeps = volume.parsed;
+        fieldNames = volume.fields;
+        fieldSelect.replaceChildren(...fieldNames.map(name => {
+          const option = document.createElement('option');
+          option.value = name;
+          option.textContent = name === 'TH' ? 'TH — refletividade não corrigida' : name === 'DBZH' ? 'DBZH — refletividade corrigida' : name;
+          return option;
+        }));
+        fieldSelect.disabled = false;
+        fieldSelect.value = fieldNames.includes('TH') ? 'TH' : fieldNames[0];
+        elevationSelect.replaceChildren(...sweeps.map((sweep, i) => {
+          const option = document.createElement('option');
+          option.value = i;
+          const binCount = Object.values(sweep.fields)[0].bins;
+          option.textContent = `${Number.isFinite(sweep.angle) ? sweep.angle.toFixed(1) + '°' : `Corte ${i + 1}`} — ${binCount} bins`;
+          return option;
+        }));
+        elevationSelect.disabled = false;
+        elevationSelect.value = '0';
+        renderSelected();
+        status.textContent = `${volume.info || file.name} · ${sweeps.length} cortes · alcance até ${Math.round(sweeps[0].fields[fieldSelect.value].startKm + sweeps[0].fields[fieldSelect.value].bins * sweeps[0].fields[fieldSelect.value].stepKm)} km`;
+      } catch (error) {
+        sweeps = [];
+        fieldNames = [];
+        fieldSelect.disabled = true;
+        elevationSelect.disabled = true;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        status.textContent = `Não foi possível abrir o volume: ${error.message}`;
+      }
+    });
+
+    function renderSelected() {
+      const selected = sweeps[Number(elevationSelect.value)];
+      const field = selected?.fields?.[fieldSelect.value];
+      if (field) render(field);
+    }
+
+    elevationSelect.addEventListener('change', renderSelected);
+    fieldSelect.addEventListener('change', renderSelected);
+  </script>
+</body>
+</html>

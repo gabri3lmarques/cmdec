@@ -1,0 +1,11 @@
+{
+  "name": "visualizador-radar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "h5wasm": "0.10.3"
+  }
+}

@@ -1,0 +1,20 @@
+# Dependências instaladas localmente
+node_modules/
+
+# Arquivos locais e temporários
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+*.swp
+
+# Arquivos do sistema e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Saídas geradas
+dist/
+coverage/
