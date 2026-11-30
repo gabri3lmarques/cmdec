@@ -1,6 +1,6 @@
 # Visualizador de radar
 
-Aplicação Node.js para visualizar volumes Rainbow 5 (`.vol`) de Chapecó e ODIM HDF5 (`.h5`/`.hdf5`) de Porto Alegre (POA). O navegador lê e desenha os volumes; o servidor consulta as fontes, baixa os arquivos e os mantém numa pasta local.
+Aplicação Node.js para visualizar volumes Rainbow 5 (`.vol`) de Chapecó e ODIM HDF5 (`.h5`/`.hdf5`) de Porto Alegre (POA). O navegador lê os volumes e desenha overlays georreferenciados independentes sobre um mapa Leaflet; é possível exibir Chapecó e POA ao mesmo tempo, com campo e elevação próprios para cada radar. Também permite desenhar áreas, salvá-las no MariaDB e exportá-las em KML. O servidor consulta as fontes, baixa os arquivos e os mantém numa pasta local.
 
 ## Executar
 
@@ -17,13 +17,15 @@ Preencha `.env` com a senha FTP e uma credencial de serviço do Google Cloud com
 npm start
 ```
 
-Abra `http://localhost:3000`. O servidor consulta cada fonte a cada 30 segundos por padrão, baixa o dBZ mais recente de Chapecó e os 10 ODIM mais recentes de POA. A tela abre automaticamente o último volume de Chapecó por padrão. No seletor **Radar e volume**, escolha POA para acompanhar esse radar automaticamente, selecione um volume anterior ou volte a abrir um arquivo local.
+Abra `http://localhost:3000`. O servidor consulta cada fonte a cada 30 segundos por padrão, baixa o dBZ mais recente de Chapecó e os 10 ODIM mais recentes de POA. A tela acompanha os dois radares por padrão; use as caixas de seleção para ocultar ou exibir cada um e os seletores ao lado para escolher o volume automático mais recente ou um arquivo anterior. Campo, elevação e opacidade são configurados separadamente em cada radar. O botão **Loop · 1 s** percorre os volumes salvos daquele radar; **Pausar** mantém o volume atual. Use a ferramenta de polígono no canto superior direito. Ao passar o mouse sobre uma área, os botões contextuais permitem excluí-la, editar seus vértices ou criar um alerta. O alerta gera uma mensagem copiável e seus dados são incluídos no KML exportado. Também é possível abrir um arquivo local para acrescentá-lo ao mapa.
 
 Os arquivos ficam em `data/radars/chapeco` e `data/radars/poa` por padrão. Configure `RADAR_DATA_DIR` para apontar para armazenamento persistente no ambiente de hospedagem. As variáveis de intervalo, retenção, bucket e prefixo estão documentadas em `.env.example`.
 
 ## MariaDB
 
 Configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` no `.env` local ou no painel de variáveis do deploy. O host/porta padrão deste ambiente é `srv806.hstgr.io:3306`; preencha o nome do banco, usuário e senha com os valores fornecidos pelo provedor. Não versione nem envie os segredos no chat.
+
+As áreas KML são armazenadas na tabela `radar_kml_areas`, criada automaticamente na primeira chamada à API de áreas. A geometria, o nome e os dados de alerta são persistidos quando criados ou alterados.
 
 Teste a conexão com uma consulta somente de leitura (`SELECT 1`):
 
@@ -37,5 +39,9 @@ O módulo [database.mjs](database.mjs) também exporta `getDatabasePool()` para 
 
 - `GET /api/radars`: estado das coletas e lista de arquivos armazenados.
 - `GET /api/radars/file/{chapeco|poa}/{nome}`: serve um volume baixado.
+- `GET /api/areas`: lista as áreas KML salvas.
+- `POST /api/areas`: cria uma área KML.
+- `PUT /api/areas/{id}`: atualiza nome, geometria e alerta.
+- `DELETE /api/areas/{id}`: exclui uma área KML.
 
 Sem credenciais, o servidor web ainda inicia e o seletor de arquivo manual funciona; o estado da API mostra qual configuração de coleta falta.

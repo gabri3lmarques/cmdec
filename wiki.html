@@ -153,7 +153,7 @@
         <div class="hero-content">
           <div class="eyebrow">Documentação técnica · revisão inicial</div>
           <h1>Visualizador de dados de radar</h1>
-          <p>Um guia navegável para entender, executar e continuar o visualizador de volumes Rainbow 5 e ODIM HDF5. Inclui o caminho dos dados desde o arquivo até cada pixel do canvas.</p>
+          <p>Um guia navegável para entender, executar e continuar o visualizador de volumes Rainbow 5 e ODIM HDF5. Inclui o caminho dos dados desde o arquivo até o overlay no mapa.</p>
           <div class="hero-links">
             <a class="button primary" href="index.html">◉ Abrir visualizador</a>
             <a class="button" href="#inicio-rapido">Começar a executar ↓</a>
@@ -164,12 +164,12 @@
       <article>
         <section id="visao-geral" data-search="visao geral objetivo escopo navegador radar chuva">
           <div class="section-head"><div class="section-icon">01</div><div><h2>Visão geral</h2></div></div>
-          <p class="lead">Este projeto abre arquivos de radar meteorológico no navegador e desenha uma visualização polar simples de refletividade em dBZ.</p>
+          <p class="lead">Este projeto abre arquivos de radar meteorológico no navegador e posiciona a refletividade em dBZ sobre um mapa interativo.</p>
           <div class="grid">
-            <div class="card"><h3>O que faz</h3><p>Lê volumes Rainbow 5 (<code>.vol</code>) e volumes ODIM_H5 (<code>.h5</code>/<code>.hdf5</code>), permite escolher um campo e um ângulo de elevação e desenha a varredura em um canvas.</p></div>
-            <div class="card"><h3>Como funciona</h3><p>O navegador processa o arquivo selecionado. Node.js entrega os arquivos estáticos e, no caso HDF5, serve o leitor h5wasm compilado para WebAssembly.</p></div>
+            <div class="card"><h3>O que faz</h3><p>Lê volumes Rainbow 5 (<code>.vol</code>) e volumes ODIM_H5 (<code>.h5</code>/<code>.hdf5</code>), permite exibir Chapecó e POA simultaneamente, configurar campo, elevação e opacidade de cada radar e desenhar/exportar áreas em KML.</p></div>
+            <div class="card"><h3>Como funciona</h3><p>O navegador lê e colore as amostras polares de cada volume, transforma cada grade em uma imagem transparente e posiciona as camadas no Leaflet usando as coordenadas do radar. Node.js entrega a página e, no caso HDF5, serve o leitor h5wasm compilado para WebAssembly.</p></div>
           </div>
-          <div class="callout warn"><strong>Uso pretendido:</strong> inspeção visual básica. A imagem não é um produto calibrado para operação, não é georreferenciada sobre mapa e não deve ser usada sozinha para decisões meteorológicas.</div>
+          <div class="callout warn"><strong>Uso pretendido:</strong> inspeção visual básica. A camada usa as coordenadas do volume para posicionar o radar no mapa, mas continua sendo uma visualização simplificada e não deve ser usada sozinha para decisões meteorológicas.</div>
         </section>
 
         <section id="inicio-rapido" data-search="instalacao execucao npm node iniciar abrir localhost">
@@ -177,7 +177,7 @@
           <p>Requisito: Node.js moderno. Node 18 ou superior é uma base recomendada para compatibilidade com WebAssembly e BigInt. Não há código Python neste projeto.</p>
           <pre><code>npm install
 npm start</code></pre>
-          <p>Abra <a href="http://localhost:3000">http://localhost:3000</a>. O seletor Radar e volume acompanha Chapecó ou POA automaticamente e também permite escolher arquivos anteriores; ainda é possível abrir um arquivo local. Depois, escolha o campo e a elevação. Localmente, o servidor usa a porta 3000; em produção, usa a porta definida por <code>PORT</code> quando disponível.</p>
+          <p>Abra <a href="http://localhost:3000">http://localhost:3000</a>. Chapecó e POA são acompanhados automaticamente e podem aparecer juntos. Use a caixa de seleção para ocultar cada radar e o seletor ao lado para escolher o volume recente ou um arquivo anterior. Campo, elevação e opacidade são configurados separadamente em cada radar. O botão Loop percorre os volumes salvos, exibindo cada um por pelo menos um segundo; Pausar mantém o volume atual. Use a ferramenta de polígono no canto superior direito. Ao passar o mouse ou tocar uma área, aparecem ações para excluir, editar os vértices ou criar um alerta. O alerta gera uma mensagem copiável e seus dados acompanham o KML exportado. Também é possível abrir um arquivo local para acrescentá-lo ao mapa. Localmente, o servidor usa a porta 3000; em produção, usa a porta definida por <code>PORT</code> quando disponível.</p>
           <div class="callout"><strong>Por que iniciar o servidor?</strong> O import ESM de h5wasm precisa ser servido por HTTP no mesmo host. Abrir <code>index.html</code> diretamente como <code>file://</code> funciona para o caminho Rainbow, mas o caminho HDF5 precisa do servidor local.</div>
           <h3>Dependência principal</h3>
           <p><code>h5wasm@0.10.3</code> é uma biblioteca JavaScript/WebAssembly que lê a estrutura HDF5 no cliente. O lockfile fixa a versão resolvida. O servidor também consulta as fontes FTP e GCS em intervalos regulares, salva os volumes localmente e expõe os arquivos disponíveis por uma API somente de leitura.</p>
@@ -185,11 +185,11 @@ npm start</code></pre>
 
         <section id="arquitetura" data-search="arquitetura componentes index server npm dependencias">
           <div class="section-head"><div class="section-icon">03</div><div><h2>Arquitetura</h2></div></div>
-          <div class="flow" aria-label="Fluxo da aplicação"><span>Arquivo escolhido</span><b>→</b><span>Leitor do formato</span><b>→</b><span>Varreduras normalizadas</span><b>→</b><span>Canvas</span></div>
+          <div class="flow" aria-label="Fluxo da aplicação"><span>Volume de radar</span><b>→</b><span>Leitor do formato</span><b>→</b><span>Varreduras e coordenadas</span><b>→</b><span>Overlay no mapa</span></div>
           <div class="table-wrap"><table>
             <thead><tr><th>Parte</th><th>Responsabilidade</th></tr></thead>
             <tbody>
-              <tr><td><a href="index.html"><code>index.html</code></a></td><td>Interface, leitura dos dois formatos, calibração, escolha de varredura, renderização e mensagens de erro.</td></tr>
+              <tr><td><a href="index.html"><code>index.html</code></a></td><td>Interface Leaflet, leitura dos dois formatos, seleção de varredura e geração de um raster transparente georreferenciado no navegador.</td></tr>
               <tr><td><code>server.mjs</code></td><td>Servidor HTTP em Node que entrega a página, os arquivos de h5wasm e os endpoints de estado e leitura dos volumes armazenados.</td></tr>
               <tr><td><code>package.json</code></td><td>Define o comando <code>npm start</code> e a dependência h5wasm.</td></tr>
               <tr><td><code>package-lock.json</code></td><td>Registra a árvore e as versões resolvidas das dependências npm.</td></tr>
@@ -197,7 +197,7 @@ npm start</code></pre>
               <tr><td><code>*.vol</code>, <code>*.h5</code></td><td>Amostras de dados meteorológicos. Não são código e não precisam ser enviados ao servidor para renderizar.</td></tr>
             </tbody>
           </table></div>
-          <p>O modelo comum usado pelo desenho é uma varredura com ângulo fixo, matrizes de <code>raios × bins</code>, ângulo de cada raio, passo de distância, escala, offset e códigos de dados ausentes. Os leitores convertem cada formato para essa estrutura antes de desenhar.</p>
+          <p>O modelo comum usado pelo desenho é uma varredura com ângulo fixo, matrizes de <code>raios × bins</code>, ângulo de cada raio, passo de distância, escala, offset, coordenadas do radar e códigos de dados ausentes. Os leitores convertem cada formato para essa estrutura antes de desenhar.</p>
         </section>
 
         <section id="fluxo" data-search="fluxo leitura upload file arraybuffer formato normalizar">
@@ -206,8 +206,8 @@ npm start</code></pre>
             <li>O evento <code>change</code> do seletor recebe o objeto <code>File</code> escolhido.</li>
             <li>A extensão <code>.h5</code>/<code>.hdf5</code> escolhe o parser ODIM; outros nomes seguem o parser Rainbow.</li>
             <li>O leitor obtém metadados, raios, bins, ângulos e dados físicos/calibrados, mantendo os códigos de ausência separados.</li>
-            <li>Os nomes de campo e de elevação populam os seletores.</li>
-            <li>Ao trocar campo ou elevação, o renderer mapeia cada pixel do canvas a um raio e a um bin e aplica a paleta.</li>
+            <li>Os nomes de campo e de elevação populam os seletores independentes de cada radar.</li>
+            <li>Ao trocar campo ou elevação, o rasterizador mapeia cada pixel da grade geográfica a um raio e a um bin, aplica a paleta e atualiza somente o overlay daquele radar.</li>
           </ol>
           <h3>Funções para localizar no código</h3>
           <div class="table-wrap"><table>
@@ -217,8 +217,11 @@ npm start</code></pre>
               <tr><td><code>parseRainbowVolume</code></td><td>Lê o XML inicial do volume, interpreta as fatias e seus blocos <code>dBZ</code>.</td></tr>
               <tr><td><code>parseOdimH5</code></td><td>Importa h5wasm, abre o HDF5, percorre <code>datasetN/dataM</code> e seleciona <code>TH</code>/<code>DBZH</code>.</td></tr>
               <tr><td><code>colorFor</code></td><td>Interpola uma cor para o valor dBZ usando os pontos definidos em <code>palette</code>.</td></tr>
-              <tr><td><code>render</code></td><td>Faz a conversão polar para raster no canvas e sobrepõe anéis de distância.</td></tr>
-              <tr><td><code>renderSelected</code></td><td>Resolve a seleção atual de campo e elevação e chama o renderer.</td></tr>
+              <tr><td><code>createGeoreferencedRaster</code></td><td>Converte a varredura polar em uma imagem transparente de 800 × 800 pixels.</td></tr>
+              <tr><td><code>renderRadarOverlay</code></td><td>Posiciona a imagem georreferenciada no mapa Leaflet.</td></tr>
+              <tr><td><code>createRadarCard</code></td><td>Cria os seletores independentes de campo e elevação para cada volume carregado.</td></tr>
+              <tr><td><code>refreshRemoteFiles</code></td><td>Atualiza as listas de arquivos e carrega os volumes dos radares que estão habilitados.</td></tr>
+              <tr><td><code>renderRadarOverlay</code></td><td>Gera e posiciona a camada do radar selecionado sem remover as camadas dos outros radares.</td></tr>
             </tbody>
           </table></div>
         </section>
@@ -251,18 +254,18 @@ npm start</code></pre>
             </tbody>
           </table></div>
           <p>O parser aceita volumes <code>PVOL</code> com dados polares de raio por bin. No momento seleciona somente <code>TH</code> e <code>DBZH</code>, que são quantidades de refletividade horizontal em dBZ; TH é a refletividade total não corrigida e DBZH a corrigida. Os valores físicos são <code>valor = amostra × gain + offset</code>. <code>nodata</code> e <code>undetect</code> são desenhados transparentes.</p>
-          <p><code>rscale</code> é lido em metros e convertido para quilômetros. <code>rstart</code> é usado para posicionar o primeiro gate; a renderização é uma representação visual simples do espaço polar.</p>
+          <p><code>rscale</code> é lido em metros e convertido para quilômetros. <code>rstart</code> é usado para posicionar o primeiro gate. O navegador transforma as amostras polares em um raster transparente e usa latitude/longitude do volume para sobrepô-lo ao mapa.</p>
           <div class="callout">O h5wasm executa o leitor HDF5/WebAssembly no navegador. A página escreve os bytes do arquivo escolhido em um sistema de arquivos virtual temporário, lê os datasets e fecha/remove o arquivo virtual no fim do processamento.</div>
         </section>
 
         <section id="renderizacao" data-search="renderizacao canvas azimute pixels paleta escala imagem dBZ">
           <div class="section-head"><div class="section-icon">07</div><div><h2>Imagem e calibração</h2></div></div>
-          <p>O canvas tem resolução interna de <code>800 × 800</code> e ocupa aproximadamente 94% do diâmetro como área útil. Para cada pixel dentro do círculo, o código calcula sua distância ao centro e seu azimute, converte a distância ao índice de bin e escolhe o raio mais próximo.</p>
+          <p>O raster transparente tem resolução de <code>800 × 800</code> e cobre a extensão geográfica do radar em Web Mercator. Para cada pixel, o código calcula distância e azimute em relação às coordenadas da estação, converte a distância em bin e escolhe o raio mais próximo. O Leaflet mantém o raster alinhado durante pan e zoom.</p>
           <ul>
             <li>Azimute zero aponta para cima; o ângulo cresce no sentido horário.</li>
             <li>Uma tabela pré-calculada aproxima o raio a cada 0,25°.</li>
             <li>O valor físico usa os parâmetros de escala e offset do arquivo; códigos ausentes ficam transparentes.</li>
-            <li>A paleta é interpolada entre pontos de −10 a 70 dBZ; os anéis de 60, 120, 180 e 240 km são mostrados se couberem no alcance.</li>
+            <li>A paleta é interpolada entre pontos de −10 a 70 dBZ. O centro do radar é marcado no mapa.</li>
           </ul>
           <div class="callout warn">A legenda visual atual é fixa e simplificada. Ela não muda para outra unidade. Por isso só mostramos campos dBZ; adicionar velocidade, ZDR, KDP ou correlação exige legenda, unidades, faixa e paleta próprias.</div>
         </section>
@@ -313,8 +316,8 @@ npm start</code></pre>
           <ul>
             <li>O parser HDF5 cobre volumes polares <code>PVOL</code> e apenas as quantidades <code>TH</code> e <code>DBZH</code>. Produtos compostos, outros produtos ODIM e outros momentos não são desenhados.</li>
             <li>O parser Rainbow espera <code>dBZ</code> com profundidade de 8 bits e os blobs start/stop angle. Outras profundidades ou tipos exigem implementação explícita.</li>
-            <li>O renderer usa a geometria polar plana; não corrige curvatura terrestre, altura do feixe, relevo, projeção cartográfica, gaps de varredura ou resolução angular real de cada raio.</li>
-            <li>A seleção de raio usa o mais próximo em vez de desenhar os limites individuais de cada pulso; a imagem é uma aproximação de tela.</li>
+            <li>A conversão da grade polar usa uma aproximação local de latitude/longitude; não corrige a curvatura do feixe, a altura do feixe, relevo, gaps de varredura ou a resolução angular real de cada raio.</li>
+            <li>A conversão da grade polar para o mapa usa o raio e o azimute mais próximos e uma aproximação local de latitude/longitude; pixels não representam limites individuais de cada pulso.</li>
             <li>A legenda e o conjunto de anéis são fixos; o dBZ de TH é não corrigido, enquanto DBZH é corrigido. Isso precisa continuar explícito para quem interpreta a imagem.</li>
             <li>Não há testes automatizados nem pipeline de build configurados neste momento.</li>
           </ul>
@@ -350,11 +353,12 @@ npm start</code></pre>
               <tr><td>Erro de estrutura ODIM</td><td>Confirme que o arquivo tem <code>/what/object = PVOL</code>, grupos <code>datasetN</code> e campos de refletividade <code>TH</code> ou <code>DBZH</code>.</td></tr>
               <tr><td>Arquivo HDF5 abre mas não tem campo</td><td>O arquivo pode ser outro produto ou não incluir esses dois momentos. Hoje os outros campos não são renderizados.</td></tr>
               <tr><td>Arquivo .vol não abre</td><td>Confirme que é Rainbow 5, que o bloco <code>dBZ</code> tem depth 8, e que o navegador suporta <code>DecompressionStream</code> com deflate.</td></tr>
-              <tr><td>Canvas aparece vazio</td><td>Veja se os dados são ausentes/undetect, se a escala e os ângulos foram lidos e confira Console/Network nas ferramentas do navegador.</td></tr>
+              <tr><td>Overlay do radar não aparece</td><td>Confirme que o volume contém coordenadas de latitude/longitude e campos dBZ/TH/DBZH; confira Console/Network no navegador.</td></tr>
+              <tr><td>Mapa base não aparece</td><td>Confirme acesso à internet e carregamento do Leaflet e dos tiles do OpenStreetMap.</td></tr>
               <tr><td>Erro 404 ao carregar h5wasm</td><td>Confirme que <code>node_modules/h5wasm/dist/</code> existe e que o servidor ainda libera essa rota.</td></tr>
             </tbody>
           </table></div>
-          <p>O status acima do canvas mostra erros de leitura compreensíveis; para falhas inesperadas, o console do browser é a primeira fonte de detalhes.</p>
+          <p>O status acima do mapa mostra erros de leitura compreensíveis; para falhas inesperadas, o console do browser é a primeira fonte de detalhes.</p>
         </section>
 
         <section id="referencias" data-search="referencias links documentação rainbow odim h5wasm hdf5">

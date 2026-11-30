@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { getRadarSnapshot, resolveRadarFile, startRadarIngestion } from './radar-ingest.mjs';
+import { KmlAreaError, createKmlArea, deleteKmlArea, listKmlAreas, updateKmlArea } from './kml-areas.mjs';
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.join(projectRoot, 'node_modules', 'h5wasm', 'dist');
@@ -36,6 +37,63 @@ function sendFile(response, filePath) {
   });
 }
 
+function sendJson(response, statusCode, payload) {
+  response.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  });
+  response.end(JSON.stringify(payload));
+}
+
+function readJsonBody(request) {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || '')) {
+    return Promise.reject(new KmlAreaError(415, 'Envie os dados da área como application/json.'));
+  }
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
+    request.on('data', chunk => {
+      size += chunk.length;
+      if (size > 1_500_000) { tooLarge = true; chunks.length = 0; return; }
+      if (!tooLarge) chunks.push(chunk);
+    });
+    request.on('end', () => {
+      if (tooLarge) return reject(new KmlAreaError(413, 'Os dados da área excedem o limite de tamanho.'));
+      if (!size) return reject(new KmlAreaError(400, 'O corpo JSON está vazio.'));
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(new KmlAreaError(400, 'O corpo da requisição contém JSON inválido.')); }
+    });
+    request.on('error', reject);
+  });
+}
+
+function sendKmlAreaError(response, error) {
+  const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+  if (statusCode >= 500) console.error(`Falha na API de áreas KML: ${error.message}`);
+  let publicMessage = error.message;
+  if (statusCode >= 500) {
+    if (/^Configure as variáveis:/i.test(error.message)) {
+      publicMessage = 'Configure DB_HOST, DB_NAME, DB_USER e DB_PASSWORD no arquivo .env.';
+    } else if (['ER_TABLEACCESS_DENIED_ERROR', 'ER_DBACCESS_DENIED_ERROR', 'ER_SPECIFIC_ACCESS_DENIED_ERROR'].includes(error.code)
+      || /CREATE command denied/i.test(error.message)) {
+      publicMessage = 'O usuário MariaDB não tem permissão para criar ou acessar a tabela radar_kml_areas.';
+    } else if (['ER_ACCESS_DENIED_ERROR', 'ER_ACCESS_DENIED_NO_PASSWORD_ERROR', 'ER_HOST_NOT_PRIVILEGED'].includes(error.code)) {
+      publicMessage = 'O MariaDB recusou o usuário, a senha ou o host de origem.';
+    } else if (error.code === 'ER_BAD_DB_ERROR') {
+      publicMessage = 'O banco informado não existe ou o usuário não tem acesso a ele.';
+    } else if (['ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ECONNRESET'].includes(error.code)) {
+      publicMessage = `Não foi possível alcançar o MariaDB (${error.code}).`;
+    } else {
+      publicMessage = 'Erro no banco de dados. Consulte o terminal onde o servidor Node.js está rodando para ver o detalhe.';
+    }
+  }
+  sendJson(response, statusCode, {
+    error: publicMessage
+  });
+}
+
 const server = createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const pathname = url.pathname;
@@ -48,6 +106,35 @@ const server = createServer((request, response) => {
       response.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify({ error: error.message }));
     });
+    return;
+  }
+
+  if (pathname === '/api/areas' && request.method === 'GET') {
+    void listKmlAreas().then(areas => sendJson(response, 200, { areas }))
+      .catch(error => sendKmlAreaError(response, error));
+    return;
+  }
+
+  if (pathname === '/api/areas' && request.method === 'POST') {
+    void readJsonBody(request).then(createKmlArea)
+      .then(area => sendJson(response, 201, { area }))
+      .catch(error => sendKmlAreaError(response, error));
+    return;
+  }
+
+  const kmlAreaMatch = pathname.match(/^\/api\/areas\/(\d+)$/);
+  if (kmlAreaMatch && request.method === 'PUT') {
+    const id = kmlAreaMatch[1];
+    void readJsonBody(request).then(input => updateKmlArea(id, input))
+      .then(area => sendJson(response, 200, { area }))
+      .catch(error => sendKmlAreaError(response, error));
+    return;
+  }
+
+  if (kmlAreaMatch && request.method === 'DELETE') {
+    const id = kmlAreaMatch[1];
+    void deleteKmlArea(id).then(() => sendJson(response, 200, { deleted: true }))
+      .catch(error => sendKmlAreaError(response, error));
     return;
   }
 

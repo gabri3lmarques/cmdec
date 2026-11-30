@@ -4,66 +4,978 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Visualizador de radar meteorológico</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css">
   <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #10151c; color: #e7edf5; }
+    :root { color-scheme: dark; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #dce3e8; color: #f4f7fa; font-synthesis: none; }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; padding: 28px 16px; }
-    main { width: min(920px, 100%); margin: auto; }
-    h1 { margin: 0 0 6px; font-size: 1.5rem; }
-    p { color: #aab7c7; margin: 0 0 20px; }
-    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
-    label { display: grid; gap: 6px; color: #b9c5d3; font-size: .9rem; }
-    input, select { color: inherit; background: #1b2531; border: 1px solid #3a4a5c; border-radius: 6px; padding: 9px 10px; }
-    .status { min-height: 1.4em; color: #b9c5d3; font-size: .9rem; }
-    .panel { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 18px; align-items: center; background: #151d27; border: 1px solid #293644; border-radius: 10px; padding: 16px; }
-    canvas { display: block; width: 100%; max-width: 680px; height: auto; margin: auto; background: #0c1218; border-radius: 50%; }
-    .legend { display: grid; gap: 8px; color: #b9c5d3; font-size: .85rem; }
-    .legend strong { color: #e7edf5; }
-    .scale { height: 180px; width: 18px; border-radius: 9px; background: linear-gradient(to top, #263746, #1857b7, #13b8d1, #19a64a, #e5d820, #ed8420, #d52c26, #e546c1); }
-    .legend-row { display: flex; gap: 9px; align-items: stretch; }
-    .ticks { display: flex; flex-direction: column; justify-content: space-between; }
-    .foot { margin-top: 12px; font-size: .8rem; color: #8493a4; }
-    @media (max-width: 640px) { .panel { grid-template-columns: 1fr; } .legend-row { justify-content: center; } .scale { height: 140px; } }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { min-width: 320px; }
+    button, input, select { font: inherit; }
+    #map { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; background: #dce3e8; }
+    .tool-panel { position: fixed; z-index: 500; top: 18px; bottom: 18px; left: 18px; display: flex; flex-direction: column; width: 360px; overflow: hidden; border: 1px solid rgba(255,255,255,.65); border-radius: 22px; background: rgba(18, 25, 34, .9); box-shadow: 0 24px 70px rgba(14, 24, 36, .28), 0 2px 8px rgba(14,24,36,.16); backdrop-filter: blur(24px) saturate(135%); -webkit-backdrop-filter: blur(24px) saturate(135%); }
+    .panel-header { display: flex; align-items: center; gap: 12px; padding: 19px 20px 17px; border-bottom: 1px solid rgba(255,255,255,.09); }
+    .brand-mark { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid rgba(105,211,232,.25); border-radius: 12px; background: linear-gradient(145deg, rgba(53,190,213,.24), rgba(46,120,189,.12)); color: #72d6e5; }
+    .brand-copy { min-width: 0; flex: 1; }
+    .eyebrow { margin: 0 0 3px; color: #76d2df; font-size: .64rem; font-weight: 750; letter-spacing: .15em; text-transform: uppercase; }
+    h1 { margin: 0; color: #f6f8fb; font-size: 1.03rem; font-weight: 650; letter-spacing: -.02em; }
+    .icon-link { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid rgba(255,255,255,.1); border-radius: 10px; color: #bac8d5; text-decoration: none; transition: .18s ease; }
+    .icon-link:hover { border-color: rgba(114,214,229,.5); color: #fff; background: rgba(255,255,255,.07); }
+    .panel-scroll { min-height: 0; flex: 1; overflow: auto; padding: 17px 18px 22px; scrollbar-color: #455464 transparent; scrollbar-width: thin; }
+    .intro { margin: 0 0 18px; color: #a5b2bf; font-size: .82rem; line-height: 1.55; }
+    .section-heading { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 10px; color: #f1f4f7; font-size: .82rem; font-weight: 650; letter-spacing: .01em; }
+    .section-heading:first-child { margin-top: 0; }
+    .section-kicker { color: #788a9b; font-size: .62rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .radar-sources { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+    .radar-sources legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+    .radar-source { display: grid; gap: 9px; padding: 12px; border: 1px solid rgba(255,255,255,.085); border-radius: 14px; background: rgba(255,255,255,.045); transition: border-color .18s ease, background .18s ease; }
+    .radar-source:focus-within { border-color: rgba(114,214,229,.45); background: rgba(255,255,255,.065); }
+    .radar-source-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .radar-source label, .radar-visible { display: flex; align-items: center; gap: 9px; color: #e3eaf0; font-size: .82rem; font-weight: 550; }
+    .radar-source input[type="checkbox"], .radar-visible input { width: 16px; height: 16px; margin: 0; accent-color: #52c6d8; }
+    .loop-button { padding: 6px 9px; border: 1px solid rgba(114,214,229,.22); border-radius: 8px; background: rgba(79,190,207,.09); color: #91dce5; font-size: .68rem; font-weight: 650; cursor: pointer; transition: .18s ease; }
+    .loop-button:hover, .loop-button[aria-pressed="true"] { border-color: rgba(114,214,229,.5); background: rgba(79,190,207,.18); color: #d2f8fa; }
+    label { display: grid; gap: 6px; color: #9eacba; font-size: .72rem; }
+    input, select { min-width: 0; color: #edf2f6; border: 1px solid rgba(255,255,255,.11); border-radius: 9px; outline: 0; background: rgba(9,15,22,.55); padding: 9px 10px; }
+    select { width: 100%; color: #dce5ec; font-size: .75rem; }
+    select:focus, input:focus { border-color: rgba(93,205,222,.65); box-shadow: 0 0 0 3px rgba(93,205,222,.1); }
+    .radar-details { display: grid; gap: 9px; }
+    .radar-card { display: grid; grid-template-columns: 1fr 1fr; gap: 11px 10px; padding: 13px; border: 1px solid rgba(255,255,255,.1); border-radius: 15px; background: rgba(255,255,255,.055); }
+    .radar-card strong { grid-column: 1 / -1; color: #f2f6f9; font-size: .82rem; font-weight: 650; }
+    .radar-card > label { min-width: 0; }
+    .radar-card .radar-opacity { grid-column: 1 / -1; }
+    .radar-card .radar-visible { align-self: end; min-height: 35px; }
+    .radar-card .foot { grid-column: 1 / -1; margin-top: 0; }
+    .radar-opacity { min-width: 0; }
+    .radar-opacity span { color: #a8b6c2; font-size: .7rem; }
+    input[type="range"] { width: 100%; height: 20px; padding: 0; border: 0; background: transparent; accent-color: #58c5d5; box-shadow: none; }
+    .kml-panel { margin: 0 0 18px; padding: 13px; border: 1px solid rgba(255,255,255,.1); border-radius: 15px; background: rgba(255,255,255,.045); }
+    .kml-hint { margin: 0 0 12px; color: #9aaab8; font-size: .7rem; line-height: 1.5; }
+    .kml-name { margin-bottom: 10px; }
+    .kml-area-list { display: grid; gap: 7px; max-height: 190px; margin: 10px 0; overflow: auto; }
+    .kml-area-empty { padding: 9px; border: 1px dashed rgba(255,255,255,.12); border-radius: 9px; color: #728394; font-size: .69rem; text-align: center; }
+    .kml-persistence-status { min-height: 1.2em; margin: 8px 1px 0; color: #718293; font-size: .65rem; line-height: 1.4; }
+    .kml-persistence-status[data-state="error"] { color: #d96b66; }
+    .kml-persistence-status[data-state="success"] { color: #4a9b78; }
+    .kml-area-row { display: grid; grid-template-columns: 22px minmax(0,1fr); gap: 8px; align-items: center; }
+    .kml-area-index { color: #f2a15c; font-size: .67rem; font-weight: 700; text-align: center; }
+    .kml-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+    .kml-actions button { min-height: 35px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.11); border-radius: 9px; background: rgba(255,255,255,.06); color: #dce5ec; font-size: .71rem; font-weight: 650; cursor: pointer; transition: .18s ease; }
+    .kml-actions button:hover:not(:disabled) { border-color: rgba(242,140,0,.55); background: rgba(242,140,0,.12); color: #ffe0bb; }
+    .kml-actions button.primary { border-color: rgba(242,140,0,.36); background: rgba(242,140,0,.17); color: #ffc17c; }
+    .kml-actions button:disabled { opacity: .42; cursor: not-allowed; }
+    .leaflet-draw-toolbar a { background-color: rgba(18,25,34,.92); }
+    .leaflet-draw-toolbar a:hover { background-color: #263542; }
+    .leaflet-draw-draw-polygon { display: grid; place-items: center; background-image: none !important; }
+    .leaflet-draw-draw-polygon svg { width: 20px; height: 20px; overflow: visible; pointer-events: none; }
+    .kml-delete-marker { border: 0; background: transparent; }
+    .kml-context-actions { display: flex; gap: 6px; padding: 5px; border: 1px solid rgba(255,255,255,.72); border-radius: 14px; background: rgba(22,28,35,.95); box-shadow: 0 7px 22px rgba(0,0,0,.38); }
+    .kml-context-button { display: grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 10px; background: transparent; color: #eaf0f4; cursor: pointer; transition: transform .14s ease, background .14s ease, color .14s ease; }
+    .kml-context-button:hover { transform: scale(1.07); background: rgba(255,255,255,.12); }
+    .kml-context-button.delete:hover { background: #d74a42; color: white; }
+    .kml-context-button.alert { color: #ffc56e; }
+    .kml-context-button.alert:hover { background: rgba(255,177,66,.18); color: #ffe2ad; }
+    .kml-context-button[aria-pressed="true"] { background: rgba(242,140,0,.22); color: #ffd399; }
+    .kml-context-button svg { width: 17px; height: 17px; }
+    .alert-dialog { width: min(560px, calc(100vw - 28px)); max-height: min(88dvh, 820px); padding: 0; overflow: auto; border: 1px solid rgba(255,255,255,.2); border-radius: 20px; background: #17212b; color: #edf3f7; box-shadow: 0 25px 90px rgba(0,0,0,.55); }
+    .alert-dialog::backdrop { background: rgba(5,10,15,.62); backdrop-filter: blur(5px); }
+    .alert-dialog-header { display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 20px 22px 14px; border-bottom: 1px solid rgba(255,255,255,.09); }
+    .alert-dialog-header h2 { margin: 0; font-size: 1.05rem; }
+    .alert-dialog-header p { margin: 5px 0 0; color: #9aabba; font-size: .76rem; }
+    .alert-dialog-close { width: 32px; height: 32px; border: 1px solid rgba(255,255,255,.12); border-radius: 9px; background: rgba(255,255,255,.05); color: #dce5eb; font-size: 1.1rem; cursor: pointer; }
+    .alert-dialog-body { display: grid; gap: 12px; padding: 17px 22px 21px; }
+    .alert-dialog-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    .alert-dialog label { display: grid; gap: 6px; color: #aab8c4; font-size: .72rem; }
+    .alert-dialog input, .alert-dialog select, .alert-dialog textarea { width: 100%; border: 1px solid rgba(255,255,255,.13); border-radius: 9px; background: #101820; color: #edf3f7; padding: 9px 10px; font: inherit; }
+    .alert-dialog textarea { min-height: 190px; resize: vertical; color: #d9e3ea; font-size: .76rem; line-height: 1.5; }
+    .alert-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+    .alert-dialog-actions button { min-height: 36px; padding: 8px 12px; border: 1px solid rgba(255,255,255,.13); border-radius: 9px; background: rgba(255,255,255,.06); color: #e7edf2; font: inherit; font-size: .75rem; font-weight: 650; cursor: pointer; }
+    .alert-dialog-actions button.primary { border-color: rgba(255,183,88,.36); background: rgba(242,140,0,.17); color: #ffd18e; }
+    .alert-dialog-actions button:disabled { opacity: .45; cursor: not-allowed; }
+    #alert-copy-status { min-height: 1em; margin: 0; color: #85d1c1; font-size: .7rem; }
+    input[type="file"] { width: 100%; padding: 8px; color: #9aabba; font-size: .7rem; }
+    input[type="file"]::file-selector-button { margin-right: 9px; padding: 7px 9px; border: 0; border-radius: 7px; background: rgba(91,198,213,.17); color: #a4e4eb; font: inherit; cursor: pointer; }
+    .file-box { padding: 12px; border: 1px dashed rgba(255,255,255,.17); border-radius: 13px; background: rgba(255,255,255,.025); }
+    .file-box p { margin: 0 0 8px; color: #9aaab8; font-size: .7rem; line-height: 1.45; }
+    .status { display: flex; align-items: flex-start; gap: 8px; min-height: 32px; margin-top: 13px; padding: 9px 10px; border: 1px solid rgba(255,255,255,.08); border-radius: 10px; background: rgba(255,255,255,.04); color: #b9c6d1; font-size: .69rem; line-height: 1.4; }
+    #status::before { width: 7px; height: 7px; flex: 0 0 7px; margin-top: 3px; border-radius: 50%; background: #54c6d4; content: ""; box-shadow: 0 0 10px rgba(84,198,212,.5); }
+    #ingest-status { display: block; margin: 7px 0 0; padding: 0 2px; border: 0; background: transparent; color: #718293; font-size: .65rem; }
+    #ingest-status::before { content: none; }
+    .panel-footer { padding: 12px 19px; border-top: 1px solid rgba(255,255,255,.08); color: #718293; font-size: .64rem; }
+    .map-legend { position: fixed; z-index: 400; right: 20px; bottom: 22px; display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; min-width: 174px; padding: 12px 14px; border: 1px solid rgba(255,255,255,.7); border-radius: 15px; background: rgba(18,25,34,.84); box-shadow: 0 10px 30px rgba(14,24,36,.2); color: #c6d1da; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+    .legend-scale { width: 11px; height: 90px; border-radius: 7px; background: linear-gradient(to top, #263746, #1857b7, #13b8d1, #19a64a, #e5d820, #ed8420, #d52c26, #e546c1); }
+    .legend-copy { display: grid; gap: 5px; }
+    .legend-copy strong { color: #f0f4f7; font-size: .72rem; font-weight: 650; }
+    .legend-copy span { color: #a4b1bd; font-size: .67rem; }
+    .legend-ticks { display: flex; flex-direction: column; justify-content: space-between; height: 90px; color: #a4b1bd; font-size: .63rem; }
+    .leaflet-radar-overlay { pointer-events: none; image-rendering: pixelated; }
+    .leaflet-top.leaflet-right { top: 18px; right: 18px; }
+    .leaflet-bottom.leaflet-left { left: 382px; bottom: 8px; }
+    .leaflet-control-zoom a { border-color: rgba(255,255,255,.6) !important; background: rgba(18,25,34,.85) !important; color: #edf3f7 !important; backdrop-filter: blur(12px); }
+    .leaflet-control-attribution { border-radius: 7px 0 0 0; background: rgba(18,25,34,.7) !important; color: #d4dde5 !important; backdrop-filter: blur(10px); }
+    .leaflet-control-attribution a { color: #8ad9e4 !important; }
+    @media (max-width: 640px) {
+      .tool-panel { top: 10px; right: 10px; bottom: auto; left: 10px; width: auto; max-height: min(72dvh, 690px); border-radius: 18px; }
+      .panel-header { padding: 13px 15px; }
+      .panel-scroll { padding: 13px 14px 16px; }
+      .panel-footer { display: none; }
+      .alert-dialog-grid { grid-template-columns: 1fr; }
+      .alert-dialog-header { padding: 17px 17px 12px; }
+      .alert-dialog-body { padding: 14px 17px 17px; }
+      .map-legend { right: 12px; bottom: 16px; min-width: 151px; padding: 9px 11px; }
+      .legend-scale, .legend-ticks { height: 76px; }
+      .leaflet-top.leaflet-right { top: auto; right: 12px; bottom: 116px; }
+      .leaflet-bottom.leaflet-left { left: 8px; bottom: 5px; }
+    }
+    :root {
+      color-scheme: light;
+      background: #dce5ee;
+      color: #26394d;
+      --ink: #26394d;
+      --muted: #657b90;
+      --line: rgba(105, 133, 159, .2);
+      --glass: rgba(247, 250, 254, .78);
+      --blue: #3984c6;
+    }
+    body { background: #dce5ee; color: var(--ink); }
+    #map { background: #dce5ee; }
+    .tool-panel {
+      border-color: rgba(255,255,255,.82);
+      background: rgba(247,250,254,.78);
+      box-shadow: 0 24px 70px rgba(50,75,100,.2), 0 2px 8px rgba(50,75,100,.1), inset 0 1px rgba(255,255,255,.85);
+      backdrop-filter: blur(28px) saturate(170%);
+      -webkit-backdrop-filter: blur(28px) saturate(170%);
+    }
+    .panel-header { border-bottom-color: rgba(100,130,158,.16); }
+    .brand-mark { border-color: rgba(67,141,202,.22); background: linear-gradient(145deg, rgba(112,190,239,.24), rgba(73,130,203,.12)); color: #367fc1; }
+    .eyebrow { color: #4389c5; }
+    h1, .section-heading, .radar-card strong { color: #26394d; }
+    .icon-link { border-color: rgba(95,127,155,.2); color: #617990; }
+    .icon-link:hover { border-color: rgba(66,137,198,.42); color: #286da9; background: rgba(255,255,255,.72); }
+    .panel-scroll { scrollbar-color: #aebfd0 transparent; }
+    .intro, .kml-hint, .file-box p { color: #687e92; }
+    .section-kicker { color: #7a8fa3; }
+    .radar-source { border-color: rgba(102,133,161,.19); background: rgba(255,255,255,.48); }
+    .radar-source:focus-within { border-color: rgba(63,139,201,.4); background: rgba(255,255,255,.72); }
+    .radar-source label, .radar-visible { color: #344b61; }
+    .radar-source input[type="checkbox"], .radar-visible input { accent-color: #438bc9; }
+    .loop-button { border-color: rgba(63,132,190,.24); background: rgba(82,151,207,.1); color: #3476ad; }
+    .loop-button:hover, .loop-button[aria-pressed="true"] { border-color: rgba(55,128,190,.45); background: rgba(82,151,207,.18); color: #235f93; }
+    label, .alert-dialog label { color: #637a8e; }
+    input, select { border-color: rgba(101,132,159,.23); background: rgba(255,255,255,.7); color: #2b4157; }
+    select { color: #344b61; }
+    select:focus, input:focus { border-color: rgba(61,137,198,.58); box-shadow: 0 0 0 3px rgba(61,137,198,.12); }
+    .custom-select { position: relative; display: block; min-width: 0; }
+    .custom-select-trigger { display: flex; width: 100%; min-height: 39px; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; overflow: hidden; border: 1px solid rgba(101,132,159,.23); border-radius: 10px; background: linear-gradient(180deg, rgba(255,255,255,.88), rgba(244,248,252,.78)); color: #344b61; text-align: left; font-size: .75rem; cursor: pointer; box-shadow: 0 1px 2px rgba(49,77,103,.04), inset 0 1px rgba(255,255,255,.92); transition: border-color .16s ease, box-shadow .16s ease, background .16s ease; }
+    .custom-select-trigger:hover { border-color: rgba(69,137,192,.38); background: rgba(255,255,255,.96); }
+    .custom-select-trigger:focus-visible, .custom-select.is-open .custom-select-trigger { outline: 0; border-color: rgba(61,137,198,.58); box-shadow: 0 0 0 3px rgba(61,137,198,.12), inset 0 1px rgba(255,255,255,.92); }
+    .custom-select-trigger:disabled { opacity: .52; cursor: not-allowed; }
+    .custom-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .custom-select-chevron { width: 15px; height: 15px; flex: 0 0 15px; color: #7890a5; transition: transform .16s ease; }
+    .custom-select.is-open .custom-select-chevron { transform: rotate(180deg); color: #347eb8; }
+    .custom-select-native { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; overflow: hidden !important; clip: rect(0,0,0,0) !important; white-space: nowrap !important; clip-path: inset(50%) !important; border: 0 !important; opacity: 0 !important; pointer-events: none !important; }
+    .custom-select-menu { position: fixed; z-index: 2000; display: none; max-height: min(280px, calc(100vh - 24px)); overflow: auto; padding: 5px; border: 1px solid rgba(255,255,255,.92); border-radius: 13px; background: rgba(249,252,255,.96); box-shadow: 0 14px 38px rgba(42,67,91,.22), 0 2px 8px rgba(42,67,91,.08), inset 0 1px rgba(255,255,255,.96); backdrop-filter: blur(24px) saturate(175%); -webkit-backdrop-filter: blur(24px) saturate(175%); }
+    .custom-select-menu.is-visible { display: grid; gap: 2px; animation: select-menu-in .13s ease-out; }
+    @keyframes select-menu-in { from { opacity: 0; transform: translateY(-3px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    .custom-select-option { display: flex; width: 100%; min-height: 35px; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: #40576c; text-align: left; font: inherit; font-size: .74rem; line-height: 1.35; cursor: pointer; }
+    .custom-select-option:hover, .custom-select-option:focus-visible { outline: 0; background: rgba(67,139,201,.1); color: #245f91; }
+    .custom-select-option[aria-selected="true"] { background: rgba(67,139,201,.12); color: #24689f; font-weight: 650; }
+    .custom-select-option:disabled { opacity: .45; cursor: not-allowed; }
+    .custom-select-check { width: 15px; height: 15px; flex: 0 0 15px; color: #3984c6; visibility: hidden; }
+    .custom-select-option[aria-selected="true"] .custom-select-check { visibility: visible; }
+    .custom-select-empty { padding: 10px; color: #7b8fa2; font-size: .72rem; }
+    .alert-dialog .custom-select-trigger { background: rgba(255,255,255,.84); }
+    .radar-card, .kml-panel { border-color: rgba(102,133,161,.18); background: rgba(255,255,255,.46); }
+    .radar-opacity span { color: #617990; }
+    input[type="range"] { accent-color: #438bc9; }
+    .kml-area-empty { border-color: rgba(102,133,161,.24); color: #73879a; }
+    .kml-actions button { border-color: rgba(101,132,159,.22); background: rgba(255,255,255,.62); color: #3d5369; }
+    .kml-actions button:hover:not(:disabled) { border-color: rgba(242,140,0,.48); background: rgba(242,140,0,.1); color: #9a5a13; }
+    .kml-actions button.primary { border-color: rgba(242,140,0,.3); background: rgba(242,140,0,.12); color: #945511; }
+    .leaflet-draw-toolbar a { background-color: rgba(255,255,255,.92); }
+    .leaflet-draw-toolbar a:hover { background-color: #eaf3fa; }
+    .kml-context-actions { border-color: rgba(255,255,255,.9); background: rgba(249,252,255,.9); box-shadow: 0 7px 22px rgba(47,73,98,.22); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); }
+    .kml-context-button { color: #405a72; }
+    .kml-context-button:hover { background: rgba(62,133,192,.11); }
+    .kml-context-button.alert { color: #b77822; }
+    .kml-context-button.alert:hover { background: rgba(227,159,52,.14); color: #8b5a17; }
+    .kml-context-button[aria-pressed="true"] { background: rgba(242,140,0,.16); color: #985b13; }
+    .alert-dialog { border-color: rgba(255,255,255,.92); background: rgba(248,251,255,.93); color: #26394d; box-shadow: 0 25px 90px rgba(37,61,84,.3), inset 0 1px rgba(255,255,255,.95); backdrop-filter: blur(28px) saturate(170%); -webkit-backdrop-filter: blur(28px) saturate(170%); }
+    .alert-dialog-header { border-bottom-color: rgba(100,130,158,.17); }
+    .alert-dialog-header p { color: #6b8093; }
+    .alert-dialog-close { border-color: rgba(98,129,156,.2); background: rgba(255,255,255,.7); color: #526b82; }
+    .alert-dialog input, .alert-dialog select, .alert-dialog textarea { border-color: rgba(101,132,159,.24); background: rgba(255,255,255,.82); color: #2b4157; }
+    .alert-dialog textarea { color: #40566c; }
+    .alert-dialog-actions button { border-color: rgba(101,132,159,.22); background: rgba(255,255,255,.72); color: #3d5369; }
+    .alert-dialog-actions button.primary { border-color: rgba(58,132,195,.3); background: rgba(58,132,195,.12); color: #286da9; }
+    #alert-copy-status { color: #337d69; }
+    input[type="file"] { color: #657c90; }
+    input[type="file"]::file-selector-button { background: rgba(68,143,202,.12); color: #3277b1; }
+    .file-box { border-color: rgba(101,132,159,.28); background: rgba(255,255,255,.32); }
+    .status { border-color: rgba(100,130,158,.17); background: rgba(255,255,255,.48); color: #536a80; }
+    #status::before { background: #438bc9; box-shadow: 0 0 10px rgba(67,139,201,.35); }
+    #ingest-status { color: #72879a; }
+    .panel-footer { border-top-color: rgba(100,130,158,.16); color: #7a8fa3; }
+    .map-legend { border-color: rgba(255,255,255,.9); background: rgba(248,251,255,.83); box-shadow: 0 10px 30px rgba(47,73,98,.17), inset 0 1px rgba(255,255,255,.9); color: #536a80; backdrop-filter: blur(22px) saturate(165%); -webkit-backdrop-filter: blur(22px) saturate(165%); }
+    .legend-copy strong { color: #2d4358; }
+    .legend-copy span, .legend-ticks { color: #60768b; }
+    .leaflet-control-zoom a { border-color: rgba(255,255,255,.88) !important; background: rgba(248,251,255,.86) !important; color: #38536c !important; box-shadow: 0 3px 12px rgba(47,73,98,.14); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); }
+    .leaflet-control-zoom a:hover { background: #fff !important; color: #246da8 !important; }
+    .leaflet-control-attribution { background: rgba(248,251,255,.78) !important; color: #50677d !important; }
+    .leaflet-control-attribution a { color: #3279b5 !important; }
+    :root { --blue: #00a8c6; --accent-cyan: #00a8c6; --accent-cyan-deep: #007f98; --accent-cyan-soft: rgba(0,168,198,.12); }
+    .brand-mark { border-color: rgba(0,157,184,.25); background: linear-gradient(145deg, rgba(0,202,224,.22), rgba(0,143,184,.11)); color: var(--accent-cyan-deep); }
+    .eyebrow { color: var(--accent-cyan-deep); }
+    .icon-link:hover { border-color: rgba(0,160,190,.4); color: var(--accent-cyan-deep); }
+    .radar-source:focus-within { border-color: rgba(0,157,184,.42); }
+    .radar-source input[type="checkbox"], .radar-visible input, input[type="range"] { accent-color: var(--accent-cyan); }
+    .loop-button { border-color: rgba(0,157,184,.25); background: rgba(0,168,198,.09); color: var(--accent-cyan-deep); }
+    .loop-button:hover, .loop-button[aria-pressed="true"] { border-color: rgba(0,153,181,.48); background: rgba(0,168,198,.16); color: #006b82; }
+    select:focus, input:focus { border-color: rgba(0,157,184,.56); box-shadow: 0 0 0 3px rgba(0,168,198,.12); }
+    .custom-select-trigger:hover { border-color: rgba(0,157,184,.4); }
+    .custom-select-trigger:focus-visible, .custom-select.is-open .custom-select-trigger { border-color: rgba(0,157,184,.58); box-shadow: 0 0 0 3px rgba(0,168,198,.13), inset 0 1px rgba(255,255,255,.92); }
+    .custom-select.is-open .custom-select-chevron { color: var(--accent-cyan-deep); }
+    .custom-select-option:hover, .custom-select-option:focus-visible { background: rgba(0,168,198,.1); color: #006f87; }
+    .custom-select-option[aria-selected="true"] { background: rgba(0,168,198,.13); color: #006f87; }
+    .custom-select-check { color: var(--accent-cyan-deep); }
+    .kml-actions button.primary { border-color: rgba(0,157,184,.3); background: rgba(0,168,198,.1); color: #00758d; }
+    .leaflet-draw-toolbar a:hover { background-color: #e5f8fb; }
+    .kml-context-button:hover { background: rgba(0,168,198,.1); color: #006f87; }
+    .kml-context-button[aria-pressed="true"] { background: rgba(0,168,198,.13); color: #006f87; }
+    .alert-dialog-actions button.primary { border-color: rgba(0,157,184,.3); background: rgba(0,168,198,.11); color: #00758d; }
+    input[type="file"]::file-selector-button { background: rgba(0,168,198,.12); color: #007c94; }
+    #status::before { background: var(--accent-cyan); box-shadow: 0 0 10px rgba(0,168,198,.38); }
+    .leaflet-control-zoom a:hover { color: #007c94 !important; }
+    .leaflet-control-attribution a { color: #007c94 !important; }
+    :root { --surface: #fff; --surface-soft: #f5f7fa; --stroke: #dce2e9; --text: #202a35; --muted-text: #687584; }
+    body, #map { background: #e8edf2; }
+    .tool-panel { border-color: var(--stroke); background: var(--surface); box-shadow: 0 12px 34px rgba(35,51,68,.14); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .panel-header { border-bottom-color: #e6eaf0; background: #fff; }
+    .brand-mark { border-color: #bfe8ef; background: #e8f7fa; color: var(--accent-cyan-deep); }
+    .eyebrow { color: #007f98; }
+    h1, .section-heading, .radar-card strong { color: var(--text); }
+    .icon-link { border-color: #dce2e9; color: #586675; }
+    .icon-link:hover { border-color: #8bd2df; background: #eaf8fa; color: #007f98; }
+    .panel-scroll { scrollbar-color: #c4cdd7 transparent; }
+    .intro, .kml-hint, .file-box p { color: var(--muted-text); }
+    .section-kicker, .panel-footer { color: #7a8795; }
+    .radar-source, .radar-card, .kml-panel { border-color: #e1e6ec; background: var(--surface-soft); }
+    .radar-source:focus-within { border-color: #79cbd9; background: #eef9fb; }
+    .radar-source label, .radar-visible { color: #344150; }
+    .loop-button { border-color: #b9e3eb; background: #e8f7fa; color: #007f98; }
+    .loop-button:hover, .loop-button[aria-pressed="true"] { border-color: #82cfdd; background: #d9f1f5; color: #006b82; }
+    label, .alert-dialog label { color: #5d6a78; }
+    input, select, .alert-dialog input, .alert-dialog select, .alert-dialog textarea { border-color: #d8dfe7; background: #fff; color: #263443; }
+    input:focus, select:focus, .alert-dialog input:focus, .alert-dialog select:focus, .alert-dialog textarea:focus { border-color: #54bdce; box-shadow: 0 0 0 3px #d9f1f5; }
+    .custom-select-trigger, .alert-dialog .custom-select-trigger { border-color: #d8dfe7; background: #fff; color: #344150; box-shadow: 0 1px 2px rgba(35,51,68,.06); }
+    .custom-select-trigger:hover { border-color: #8bd2df; background: #fff; }
+    .custom-select-trigger:focus-visible, .custom-select.is-open .custom-select-trigger { border-color: #54bdce; box-shadow: 0 0 0 3px #d9f1f5; }
+    .custom-select-menu { border-color: #d8dfe7; background: #fff; box-shadow: 0 10px 26px rgba(35,51,68,.16); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .custom-select-option { color: #344150; }
+    .custom-select-option:hover, .custom-select-option:focus-visible { background: #edf7f9; color: #006f87; }
+    .custom-select-option[aria-selected="true"] { background: #e3f5f8; color: #006f87; }
+    .custom-select-chevron { color: #778491; }
+    .radar-opacity span { color: #637181; }
+    .kml-area-empty { border-color: #d6dee6; color: #788593; }
+    .kml-actions button { border-color: #d8dfe7; background: #fff; color: #3e4c5b; }
+    .kml-actions button:hover:not(:disabled) { border-color: #82cfdd; background: #d9f1f5; color: #006b82; }
+    .kml-actions button.primary { border-color: #a5dfe8; background: #e4f5f8; color: #00758d; }
+    .leaflet-draw-toolbar a { border-radius: 50%; background-color: #fff; }
+    .leaflet-draw-toolbar a:hover { background-color: #e8f7fa; }
+    .kml-context-actions { border-color: #dce2e9; background: #fff; box-shadow: 0 6px 18px rgba(35,51,68,.18); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .kml-context-button { color: #465464; }
+    .kml-context-button:hover { background: #e8f7fa; color: #006f87; }
+    .kml-context-button[aria-pressed="true"] { background: #e3f5f8; color: #006f87; }
+    .kml-context-button.alert { color: #a66a19; }
+    .kml-context-button.alert:hover { background: #fff4df; color: #87520f; }
+    .alert-dialog { border-color: #d8dfe7; background: #fff; color: var(--text); box-shadow: 0 18px 50px rgba(25,39,54,.24); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .alert-dialog::backdrop { background: rgba(26,38,52,.36); backdrop-filter: none; }
+    .alert-dialog-header { border-bottom-color: #e6eaf0; }
+    .alert-dialog-header p, #alert-copy-status { color: #637181; }
+    .alert-dialog-close { border-color: #dce2e9; background: #f5f7fa; color: #526170; }
+    .alert-dialog textarea { color: #3c4a58; }
+    .alert-dialog-actions button { border-color: #d8dfe7; background: #f5f7fa; color: #3e4c5b; }
+    .alert-dialog-actions button.primary { border-color: #a5dfe8; background: #e4f5f8; color: #00758d; }
+    input[type="file"] { color: #5f6e7d; }
+    input[type="file"]::file-selector-button { background: #e4f5f8; color: #00758d; }
+    .file-box { border-color: #cfd8e1; background: #f7f9fb; }
+    .status { border-color: #e0e6ec; background: #f5f7fa; color: #4d5b69; }
+    #status::before { background: var(--accent-cyan); box-shadow: none; }
+    #ingest-status { color: #6d7a88; }
+    .panel-footer { border-top-color: #e6eaf0; }
+    .map-legend { border-color: #dce2e9; background: #fff; box-shadow: 0 8px 22px rgba(35,51,68,.15); color: #526170; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .legend-copy strong { color: #273544; }
+    .legend-copy span, .legend-ticks { color: #637181; }
+    .leaflet-control-zoom a { border-color: #d8dfe7 !important; background: #fff !important; color: #3e4c5b !important; box-shadow: 0 2px 7px rgba(35,51,68,.12); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .leaflet-control-zoom a:hover { background: #e8f7fa !important; color: #007c94 !important; }
+    .leaflet-control-attribution { background: #fff !important; color: #506070 !important; backdrop-filter: none; }
+    .leaflet-control-attribution a { color: #007c94 !important; }
+    :root { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif; --blue: #007aff; --accent-cyan: #007aff; --accent-cyan-deep: #005ecb; --accent-cyan-soft: #e8f1ff; --surface: #f5f5f7; --surface-soft: #fff; --stroke: #d6d6da; --text: #1d1d1f; --muted-text: #6e6e73; }
+    .tool-panel { top: 14px; bottom: 14px; left: 14px; border: 1px solid #c9c9ce; border-radius: 11px; background: #f5f5f7; box-shadow: 0 8px 28px rgba(0,0,0,.16); }
+    .panel-header { min-height: 72px; padding: 15px 18px; border-bottom-color: #d9d9dd; background: #f2f2f4; }
+    .brand-mark { width: 36px; height: 36px; flex-basis: 36px; border: 0; border-radius: 8px; background: #e4efff; color: #007aff; }
+    .eyebrow { color: #007aff; letter-spacing: .11em; }
+    h1 { font-size: 1rem; font-weight: 600; letter-spacing: -.015em; }
+    .icon-link { border: 0; border-radius: 50%; color: #6e6e73; }
+    .icon-link:hover { border: 0; background: #e5e5ea; color: #007aff; }
+    .section-heading { color: #1d1d1f; font-size: .83rem; font-weight: 600; }
+    .section-kicker { color: #8a8a8e; font-size: .61rem; letter-spacing: .09em; }
+    .intro, .kml-hint, .file-box p { color: #6e6e73; }
+    .radar-source, .radar-card, .kml-panel { border: 1px solid #e1e1e5; border-radius: 9px; background: #fff; }
+    .radar-source:focus-within { border-color: #9abfff; background: #fff; }
+    .radar-source label, .radar-visible { color: #242426; }
+    .radar-source input[type="checkbox"], .radar-visible input, input[type="range"] { accent-color: #007aff; }
+    label, .alert-dialog label { color: #5f5f64; }
+    input, select, .alert-dialog input, .alert-dialog select, .alert-dialog textarea { border: 1px solid #c9c9ce; border-radius: 6px; background: #fff; color: #1d1d1f; }
+    input:focus, select:focus, .alert-dialog input:focus, .alert-dialog select:focus, .alert-dialog textarea:focus { border-color: #007aff; box-shadow: 0 0 0 3px #d6e7ff; }
+    .custom-select-trigger, .alert-dialog .custom-select-trigger { min-height: 27px; padding: 4px 12px; border: 1px solid #bdbdc2; border-radius: 999px; background: linear-gradient(#fff, #f2f2f4); color: #1d1d1f; box-shadow: inset 0 1px #fff, 0 1px 1px rgba(0,0,0,.06); font-size: .74rem; }
+    .custom-select-trigger:hover { border-color: #a8a8ad; background: linear-gradient(#fff, #ebebed); }
+    .custom-select-trigger:focus-visible, .custom-select.is-open .custom-select-trigger { border-color: #007aff; box-shadow: 0 0 0 3px #d6e7ff; }
+    .custom-select-chevron { color: #77777c; }
+    .custom-select-menu { padding: 4px; border: 1px solid #c9c9ce; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+    .custom-select-option { min-height: 30px; border-radius: 6px; color: #1d1d1f; font-size: .77rem; }
+    .custom-select-option:hover, .custom-select-option:focus-visible, .custom-select-option[aria-selected="true"] { background: #007aff; color: #fff; }
+    .custom-select-check { color: #fff; }
+    .loop-button, .kml-actions button, .alert-dialog-actions button { min-height: 26px; padding: 5px 12px; border: 1px solid #bdbdc2; border-radius: 999px; background: linear-gradient(#fff, #f0f0f2); color: #1d1d1f; box-shadow: inset 0 1px #fff, 0 1px 1px rgba(0,0,0,.06); font-size: .7rem; font-weight: 500; }
+    .kml-actions button.primary, .alert-dialog-actions button.primary { min-height: 26px; padding: 5px 12px; }
+    .loop-button:hover, .loop-button[aria-pressed="true"] { border-color: #006de5; background: #007aff; color: #fff; box-shadow: none; }
+    .kml-actions button:hover:not(:disabled), .alert-dialog-actions button:hover:not(:disabled) { border-color: #a8a8ad; background: linear-gradient(#fff, #e9e9ec); color: #1d1d1f; }
+    .kml-actions button.primary, .alert-dialog-actions button.primary { border-color: #006de5; background: #007aff; color: #fff; box-shadow: inset 0 1px rgba(255,255,255,.2), 0 1px 1px rgba(0,0,0,.08); font-weight: 600; }
+    .kml-actions button.primary:hover:not(:disabled), .alert-dialog-actions button.primary:hover:not(:disabled) { border-color: #005fcb; background: #006fe6; color: #fff; }
+    .loop-button:focus-visible, .kml-actions button:focus-visible, .alert-dialog-actions button:focus-visible, .icon-link:focus-visible { outline: 3px solid #d6e7ff; outline-offset: 1px; }
+    .kml-context-actions { border-radius: 999px; border-color: #d1d1d6; background: #fff; box-shadow: 0 5px 15px rgba(0,0,0,.2); }
+    .kml-context-button { border-radius: 50%; color: #4d4d52; }
+    .kml-context-button:hover { background: #e8f1ff; color: #005ecb; }
+    .kml-context-button[aria-pressed="true"] { background: #007aff; color: #fff; }
+    .kml-context-button.delete:hover { background: #ff3b30; color: #fff; }
+    .kml-context-button.alert { color: #b87900; }
+    .kml-context-button.alert:hover { background: #fff3d6; color: #8a5a00; }
+    .kml-context-actions .kml-context-button,
+    .kml-context-actions .kml-context-button:hover,
+    .kml-context-actions .kml-context-button:focus-visible,
+    .kml-context-actions .kml-context-button[aria-pressed="true"] { transform: none !important; border: 1px solid #bfc1c7 !important; background: linear-gradient(180deg, #fff 0%, #f5f5f7 34%, #dedee3 100%) !important; color: #3a3a3c !important; box-shadow: inset 0 1px rgba(255,255,255,.95), inset 0 -1px rgba(0,0,0,.07), 0 2px 4px rgba(0,0,0,.16) !important; }
+    .kml-context-actions .kml-context-button.edit[aria-pressed="true"],
+    .kml-context-actions .kml-context-button.edit[aria-pressed="true"]:hover { border-color: #0067df !important; background: linear-gradient(180deg, #4da0ff 0%, #007aff 58%, #0067df 100%) !important; color: #fff !important; box-shadow: inset 0 1px rgba(255,255,255,.25), 0 2px 4px rgba(0,0,0,.16) !important; }
+    .kml-context-actions .kml-context-button:focus-visible { outline: 2px solid #007aff; outline-offset: 1px; }
+    .kml-context-actions .kml-context-button { position: relative; overflow: visible; }
+    .kml-context-actions .kml-context-button::before,
+    .kml-context-actions .kml-context-button::after { position: absolute; z-index: 1600; left: 50%; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .12s ease, transform .12s ease, visibility .12s ease; }
+    .kml-context-actions .kml-context-button::after { bottom: calc(100% + 8px); padding: 5px 8px; transform: translate(-50%, 3px); border-radius: 6px; background: #2c2c2e; box-shadow: 0 2px 8px rgba(0,0,0,.2); color: #fff; content: attr(data-tooltip); font: 600 11px/1.2 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; white-space: nowrap; }
+    .kml-context-actions .kml-context-button::before { bottom: calc(100% + 3px); transform: translateX(-50%); border: 5px solid transparent; border-top-color: #2c2c2e; content: ""; }
+    .kml-context-actions .kml-context-button:hover::before,
+    .kml-context-actions .kml-context-button:hover::after,
+    .kml-context-actions .kml-context-button:focus-visible::before,
+    .kml-context-actions .kml-context-button:focus-visible::after { opacity: 1; visibility: visible; }
+    .kml-context-actions .kml-context-button:hover::after,
+    .kml-context-actions .kml-context-button:focus-visible::after { transform: translate(-50%, 0); }
+    .alert-dialog { border: 1px solid #c9c9ce; border-radius: 12px; background: #f5f5f7; box-shadow: 0 14px 40px rgba(0,0,0,.24); }
+    .alert-dialog-header { border-bottom-color: #d9d9dd; }
+    .alert-dialog-close { border: 0; border-radius: 50%; background: #e5e5ea; color: #55555a; }
+    .alert-dialog-close:hover { background: #d8d8dd; }
+    input[type="file"]::file-selector-button { border-radius: 999px; background: #e5e5ea; color: #007aff; font-weight: 600; }
+    .file-box { border-color: #c9c9ce; border-radius: 8px; background: #fff; }
+    .status { border-color: #e1e1e5; border-radius: 7px; background: #fff; color: #4d4d52; }
+    #status::before { background: #007aff; }
+    .map-legend { border: 1px solid #d1d1d6; border-radius: 8px; background: #fff; box-shadow: 0 5px 16px rgba(0,0,0,.16); }
+    .leaflet-control-zoom a { border: 0 !important; border-radius: 50% !important; background: linear-gradient(#fff, #f0f0f2) !important; color: #3a3a3c !important; box-shadow: 0 1px 2px rgba(0,0,0,.08) !important; }
+    .leaflet-control-zoom.leaflet-bar { display: grid; gap: 6px; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+    .leaflet-control-zoom a:hover { background: #e5e5ea !important; color: #007aff !important; }
+    .leaflet-draw-toolbar.leaflet-bar { display: grid; gap: 6px; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+    .leaflet-draw-toolbar.leaflet-bar a.leaflet-draw-draw-polygon { display: grid; width: 30px; height: 30px; place-items: center; padding: 0; border: 0 !important; border-radius: 50% !important; background: #e5e5ea !important; background-image: none !important; color: #3a3a3c; box-shadow: 0 1px 2px rgba(0,0,0,.08) !important; transform: translateX(2px); }
+    .leaflet-draw-toolbar.leaflet-bar a.leaflet-draw-draw-polygon:hover { background: #d8d8dd !important; }
+    .leaflet-draw-toolbar.leaflet-bar a.leaflet-draw-draw-polygon.leaflet-draw-toolbar-button-enabled,
+    .leaflet-draw-toolbar.leaflet-bar a.leaflet-draw-draw-polygon.leaflet-draw-toolbar-button-enabled:hover { background: #007aff !important; color: #fff; }
+    .leaflet-draw-draw-polygon svg { width: 19px; height: 19px; overflow: visible; pointer-events: none; }
+    .leaflet-draw-draw-polygon.leaflet-draw-toolbar-button-enabled svg path,
+    .leaflet-draw-draw-polygon.leaflet-draw-toolbar-button-enabled svg g { stroke: #fff; }
+    .leaflet-draw-draw-polygon.leaflet-draw-toolbar-button-enabled svg circle { fill: #007aff; stroke: #fff; }
+    .radar-polygon-vertex.leaflet-div-icon, .leaflet-div-icon.leaflet-editing-icon { border: 2px solid #fff; border-radius: 50%; background: #007aff; box-shadow: 0 0 0 1px #007aff; }
+    .polygon-create-control { position: relative; display: grid; width: 30px; height: 30px; place-items: center; padding: 0; transform: translateX(2px); border: 1px solid #bfc1c7; border-radius: 50%; background: linear-gradient(180deg, #fff 0%, #f5f5f7 34%, #dedee3 100%); color: #3a3a3c; box-shadow: inset 0 1px rgba(255,255,255,.95), inset 0 -1px rgba(0,0,0,.07), 0 2px 4px rgba(0,0,0,.16); cursor: pointer; }
+    .polygon-create-control svg { display: block; width: 16px; height: 16px; }
+    .polygon-create-control:hover { background: linear-gradient(180deg, #fff 0%, #ededf0 45%, #d1d1d7 100%); }
+    .polygon-create-control[aria-pressed="true"], .polygon-create-control[aria-pressed="true"]:hover { border-color: #0067df; background: linear-gradient(180deg, #4da0ff 0%, #007aff 58%, #0067df 100%); color: #fff; }
+    .polygon-create-control::before, .polygon-create-control::after { position: absolute; z-index: 1600; left: 50%; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .12s ease, transform .12s ease, visibility .12s ease; }
+    .polygon-create-control::after { bottom: calc(100% + 8px); padding: 5px 8px; transform: translate(-50%, 3px); border-radius: 6px; background: #2c2c2e; box-shadow: 0 2px 8px rgba(0,0,0,.2); color: #fff; content: attr(data-tooltip); font: 600 11px/1.2 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; white-space: nowrap; }
+    .polygon-create-control::before { bottom: calc(100% + 3px); transform: translateX(-50%); border: 5px solid transparent; border-top-color: #2c2c2e; content: ""; }
+    .polygon-create-control:hover::before, .polygon-create-control:hover::after,
+    .polygon-create-control:focus-visible::before, .polygon-create-control:focus-visible::after { opacity: 1; visibility: visible; }
+    .polygon-create-control:hover::after, .polygon-create-control:focus-visible::after { transform: translate(-50%, 0); }
+    .polygon-create-control:focus-visible { outline: 3px solid #d6e7ff; outline-offset: 2px; }
+    .leaflet-control-attribution a { color: #007aff !important; }
+    .notification-toggle { position: fixed; z-index: 1100; top: 18px; right: 27px; display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: linear-gradient(#fff, #f0f0f2); color: #6e6e73; box-shadow: 0 1px 2px rgba(0,0,0,.08); cursor: pointer; transition: background .15s ease, color .15s ease; }
+    .notification-toggle svg { width: 16px; height: 16px; }
+    .notification-toggle:hover, .notification-toggle[aria-expanded="true"] { background: #e5e5ea; color: #007aff; }
+    .notification-toggle:focus-visible { outline: 3px solid #d6e7ff; outline-offset: 1px; }
+    .notification-badge { position: absolute; top: -3px; right: -4px; display: grid; min-width: 15px; height: 15px; place-items: center; padding: 0 4px; border: 1px solid #fff; border-radius: 999px; background: #ff3b30; color: #fff; font-size: 9px; font-weight: 700; line-height: 1; }
+    .notification-badge[hidden] { display: none; }
+    .notification-center { position: fixed; z-index: 1600; display: grid; grid-template-rows: auto 1fr; width: min(330px, calc(100vw - 24px)); max-height: min(360px, calc(100vh - 24px)); overflow: hidden; border: 1px solid #c9c9ce; border-radius: 12px; background: #f5f5f7; box-shadow: 0 12px 34px rgba(0,0,0,.22); color: #1d1d1f; }
+    .notification-center[hidden] { display: none; }
+    .notification-center-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 12px; border-bottom: 1px solid #d9d9dd; background: #f2f2f4; }
+    .notification-center-header h2 { margin: 0; color: #1d1d1f; font-size: .9rem; font-weight: 650; }
+    .notification-center-header p { margin: 4px 0 0; color: #6e6e73; font-size: .68rem; }
+    .notification-center-icon { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border-radius: 50%; background: #e4efff; color: #007aff; }
+    .notification-center-icon svg { width: 16px; height: 16px; }
+    .notification-list { min-height: 48px; overflow: auto; padding: 4px; }
+    .notification-item { display: grid; grid-template-columns: 34px minmax(0,1fr) 27px; gap: 9px; align-items: center; padding: 9px 8px; border-bottom: 1px solid #e6e6ea; border-radius: 7px; }
+    .notification-item:last-child { border-bottom: 0; }
+    .notification-item.is-unread { background: #edf4ff; }
+    .notification-source-badge { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 9px; background: #e4efff; color: #0066d6; font-size: .57rem; font-weight: 750; letter-spacing: .02em; }
+    .notification-item-copy { min-width: 0; display: grid; gap: 3px; }
+    .notification-item-copy strong { overflow: hidden; color: #1d1d1f; font-size: .71rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .notification-item-copy span { color: #6e6e73; font-size: .65rem; line-height: 1.35; }
+    .notification-delete { display: grid; width: 26px; height: 26px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #8a8a8e; font-size: 1rem; line-height: 1; cursor: pointer; }
+    .notification-delete:hover { background: #e5e5ea; color: #ff3b30; }
+    .notification-delete:focus-visible { outline: 2px solid #007aff; outline-offset: 1px; }
+    .notification-empty { padding: 20px 12px; color: #6e6e73; font-size: .72rem; text-align: center; }
+    .leaflet-top.leaflet-right { top: 64px; right: 18px; bottom: auto; }
+    .radar-update-toast { position: fixed; z-index: 1101; top: 18px; right: 63px; display: flex; width: max-content; max-width: min(260px, calc(100vw - 100px)); min-height: 28px; align-items: center; gap: 7px; padding: 0 11px; overflow: hidden; border: 1px solid #d1d1d6; border-radius: 999px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.13); color: #1d1d1f; font-size: .68rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; animation: radar-update-toast-in .16s ease-out; }
+    .radar-update-toast[hidden] { display: none; }
+    .radar-update-toast-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #007aff; }
+    @keyframes radar-update-toast-in { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: translateX(0); } }
+    @media (max-width: 640px) {
+      .notification-toggle { top: 12px; right: 21px; }
+      .panel-header { padding-right: 50px; }
+      .leaflet-top.leaflet-right { top: 56px; right: 12px; bottom: auto; }
+      .radar-update-toast { top: 12px; right: 57px; max-width: calc(100vw - 98px); }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <h1>Visualizador de radar meteorológico</h1>
-    <p>Imagem básica de refletividade em arquivos Rainbow 5 (.vol) e ODIM HDF5 (.h5). <a href="/wiki">Abrir wiki técnica do projeto</a>.</p>
-    <div class="controls">
-      <label>Arquivo de radar <input id="file" type="file" accept=".vol,.h5,.hdf5,application/octet-stream"></label>
-      <label>Radar e volume <select id="remote-file"><option value="auto:chapeco">Chapecó — mais recente (automático)</option><option value="auto:poa">POA — mais recente (automático)</option><option value="manual">Arquivo local selecionado</option></select></label>
-      <label>Campo <select id="field" disabled><option>Selecione um arquivo</option></select></label>
-      <label>Elevação <select id="elevation" disabled><option>Selecione um arquivo</option></select></label>
+  <div id="map" aria-label="Mapa com as camadas georreferenciadas dos radares"></div>
+  <aside class="tool-panel" aria-label="Ferramentas do radar">
+    <header class="panel-header">
+      <div class="brand-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.3" opacity=".7"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.1" opacity=".7"/><path d="M12 12 18.8 6.3M12 12v-8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>
+      <div class="brand-copy"><p class="eyebrow">Monitoramento meteorológico</p><h1>Radar em tempo real</h1></div>
+      <a class="icon-link" href="/wiki" aria-label="Abrir documentação técnica" title="Documentação técnica"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M9.7 9a2.4 2.4 0 1 1 4.2 1.6c-1.1 1-1.9 1.4-1.9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg></a>
+    </header>
+    <div class="panel-scroll">
+      <p class="intro">Acompanhe os campos de refletividade sobre o mapa e ajuste cada estação de forma independente.</p>
+      <div class="section-heading"><span>Estações de radar</span><span class="section-kicker">RS</span></div>
+    <fieldset class="radar-sources">
+        <legend>Radares automáticos no mapa</legend>
+        <div class="radar-source"><div class="radar-source-head"><label><input id="show-chapeco" type="checkbox" checked> Chapecó</label><button id="loop-chapeco" class="loop-button" type="button" aria-pressed="false">▶ Loop · 1 s</button></div><select id="file-chapeco" aria-label="Volume de Chapecó"></select></div>
+        <div class="radar-source"><div class="radar-source-head"><label><input id="show-poa" type="checkbox" checked> Porto Alegre (POA)</label><button id="loop-poa" class="loop-button" type="button" aria-pressed="false">▶ Loop · 1 s</button></div><select id="file-poa" aria-label="Volume de Porto Alegre"></select></div>
+    </fieldset>
+      <div id="radar-details" class="radar-details" aria-live="polite"></div>
+      <div class="section-heading"><span>Áreas de atenção</span><span id="kml-count" class="section-kicker">0 áreas</span></div>
+      <section class="kml-panel" aria-label="Desenho e exportação de KML">
+        <p class="kml-hint">Use a ferramenta de polígono no canto superior direito. Ao passar o mouse ou tocar numa área, surgem ações para excluir, editar ou criar um alerta.</p>
+        <label class="kml-name" for="kml-document-name">Nome do arquivo KML<input id="kml-document-name" type="text" value="areas_radar" maxlength="80"></label>
+        <div id="kml-area-list" class="kml-area-list"><div class="kml-area-empty">Nenhuma área desenhada.</div></div>
+        <p id="kml-persistence-status" class="kml-persistence-status" role="status" aria-live="polite">Conectando ao banco de dados…</p>
+        <div class="kml-actions"><button id="export-kml" class="primary" type="button" disabled>Baixar KML</button><button id="clear-kml" type="button" disabled>Limpar</button></div>
+      </section>
+      <div class="section-heading"><span>Adicionar volume</span><span class="section-kicker">ARQUIVO LOCAL</span></div>
+      <div class="file-box"><p>Abra um volume Rainbow 5 ou ODIM HDF5 para acrescentar outra camada ao mapa.</p><input id="file" type="file" accept=".vol,.h5,.hdf5,application/octet-stream" aria-label="Selecionar arquivo de radar"></div>
+      <div id="status" class="status" role="status">Buscando os volumes recentes dos radares…</div>
+      <div id="ingest-status" class="status" role="status" aria-live="polite"></div>
     </div>
-    <div id="status" class="status" role="status">Buscando os volumes recentes dos radares…</div>
-    <div id="ingest-status" class="status" role="status" aria-live="polite"></div>
-    <section class="panel">
-      <canvas id="radar" width="800" height="800" aria-label="Imagem de refletividade do radar"></canvas>
-      <div class="legend">
-        <strong>Refletividade (dBZ)</strong>
-        <div class="legend-row"><div class="scale"></div><div class="ticks"><span>60+</span><span>50</span><span>40</span><span>30</span><span>20</span><span>10</span><span>0</span></div></div>
-        <span>Azimute: norte para cima</span>
+    <footer class="panel-footer">Visualizador de radar · CMDEC</footer>
+  </aside>
+  <aside class="map-legend" aria-label="Legenda de refletividade">
+    <div class="legend-scale"></div>
+    <div class="legend-ticks"><span>60+</span><span>40</span><span>20</span><span>0</span></div>
+    <div class="legend-copy"><strong>Refletividade</strong><span>dBZ</span></div>
+  </aside>
+  <button id="notification-toggle" class="notification-toggle" type="button" aria-label="Abrir notificações" aria-haspopup="dialog" aria-expanded="false" aria-controls="notification-center" title="Notificações"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="notification-badge" class="notification-badge" hidden></span></button>
+  <div id="radar-update-toast" class="radar-update-toast" role="status" aria-live="polite" hidden><span class="radar-update-toast-dot" aria-hidden="true"></span><span id="radar-update-toast-label"></span></div>
+  <section id="notification-center" class="notification-center" role="dialog" aria-label="Central de notificações" aria-modal="false" hidden>
+    <header class="notification-center-header"><div><h2>Notificações</h2><p id="notification-summary">Atualizações recentes dos radares</p></div><span class="notification-center-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span></header>
+    <div id="notification-list" class="notification-list" aria-live="polite"></div>
+  </section>
+  <dialog id="alert-dialog" class="alert-dialog" aria-labelledby="alert-dialog-title">
+    <header class="alert-dialog-header">
+      <div><h2 id="alert-dialog-title">Criar alerta</h2><p id="alert-dialog-area"></p></div>
+      <button id="alert-dialog-close" class="alert-dialog-close" type="button" aria-label="Fechar">×</button>
+    </header>
+    <div class="alert-dialog-body">
+      <div class="alert-dialog-grid">
+        <label>Nível do alerta<select id="alert-level"></select></label>
+        <label>Categoria do evento<select id="alert-category"></select></label>
+        <label>Evento monitorado<select id="alert-event"></select></label>
+        <label>Município ou região<input id="alert-location" type="text" maxlength="100"></label>
+        <label>Hora inicial<input id="alert-start-time" type="time"></label>
+        <label>Vigência final<input id="alert-end-time" type="datetime-local"></label>
       </div>
-    </section>
-    <div class="foot">Para abrir .h5: execute <code>npm install</code> e <code>npm start</code>, depois acesse <code>http://localhost:3000</code>. Imagem para inspeção visual.</div>
-  </main>
+      <label for="alert-message">Texto do alerta<textarea id="alert-message" readonly placeholder="Configure os campos e gere o texto do alerta."></textarea></label>
+      <div class="alert-dialog-actions"><button id="alert-generate" class="primary" type="button">Gerar texto</button><button id="alert-copy" type="button" disabled>Copiar mensagem</button></div>
+      <p id="alert-copy-status" role="status"></p>
+    </div>
+  </dialog>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
   <script>
     const fileInput = document.querySelector('#file');
-    const remoteSelect = document.querySelector('#remote-file');
-    const fieldSelect = document.querySelector('#field');
-    const elevationSelect = document.querySelector('#elevation');
     const status = document.querySelector('#status');
     const ingestStatus = document.querySelector('#ingest-status');
-    const canvas = document.querySelector('#radar');
-    const ctx = canvas.getContext('2d');
-    let sweeps = [];
-    let fieldNames = [];
-    let autoMode = true;
-    let autoSource = 'chapeco';
-    let currentRemoteKey = null;
+    const notificationToggle = document.querySelector('#notification-toggle');
+    const notificationBadge = document.querySelector('#notification-badge');
+    const notificationCenter = document.querySelector('#notification-center');
+    const notificationSummary = document.querySelector('#notification-summary');
+    const notificationList = document.querySelector('#notification-list');
+    const radarUpdateToast = document.querySelector('#radar-update-toast');
+    const radarUpdateToastLabel = document.querySelector('#radar-update-toast-label');
+    const radarDetails = document.querySelector('#radar-details');
+    const kmlAreaList = document.querySelector('#kml-area-list');
+    const kmlCount = document.querySelector('#kml-count');
+    const kmlDocumentName = document.querySelector('#kml-document-name');
+    const exportKmlButton = document.querySelector('#export-kml');
+    const clearKmlButton = document.querySelector('#clear-kml');
+    const kmlPersistenceStatus = document.querySelector('#kml-persistence-status');
+    const alertDialog = document.querySelector('#alert-dialog');
+    const alertDialogTitle = document.querySelector('#alert-dialog-title');
+    const alertDialogArea = document.querySelector('#alert-dialog-area');
+    const alertDialogClose = document.querySelector('#alert-dialog-close');
+    const alertLevelSelect = document.querySelector('#alert-level');
+    const alertCategorySelect = document.querySelector('#alert-category');
+    const alertEventSelect = document.querySelector('#alert-event');
+    const alertLocationInput = document.querySelector('#alert-location');
+    const alertStartTimeInput = document.querySelector('#alert-start-time');
+    const alertEndTimeInput = document.querySelector('#alert-end-time');
+    const alertMessage = document.querySelector('#alert-message');
+    const alertGenerateButton = document.querySelector('#alert-generate');
+    const alertCopyButton = document.querySelector('#alert-copy');
+    const alertCopyStatus = document.querySelector('#alert-copy-status');
+    let activeAlertLayer = null;
+
+    function syncCustomSelect(select) {
+      select?.dispatchEvent(new Event('custom-select-sync'));
+    }
+
+    function enhanceSelect(select) {
+      if (!select || select.dataset.customSelect === 'true') return select?.parentElement;
+      select.dataset.customSelect = 'true';
+      const wrapper = document.createElement('div');
+      wrapper.className = 'custom-select';
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'custom-select-trigger';
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-expanded', 'false');
+      if (select.getAttribute('aria-label')) trigger.setAttribute('aria-label', select.getAttribute('aria-label'));
+      trigger.innerHTML = '<span class="custom-select-value"></span><svg class="custom-select-chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 7.5 5 5 5-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      const value = trigger.querySelector('.custom-select-value');
+      const menu = document.createElement('div');
+      menu.className = 'custom-select-menu';
+      menu.setAttribute('role', 'listbox');
+      menu.setAttribute('aria-label', select.getAttribute('aria-label') || 'Opções');
+      menu.id = `custom-select-${Math.random().toString(36).slice(2, 10)}`;
+      trigger.setAttribute('aria-controls', menu.id);
+      const menuParent = select.closest('dialog') || document.body;
+      menuParent.append(menu);
+      const originalParent = select.parentNode;
+      if (originalParent) originalParent.insertBefore(wrapper, select);
+      wrapper.append(trigger, select);
+      select.classList.add('custom-select-native');
+      select.tabIndex = -1;
+      select.setAttribute('aria-hidden', 'true');
+
+      let activeIndex = -1;
+      let isOpen = false;
+      const currentIndex = () => Math.max(0, [...select.options].findIndex(option => option.value === select.value));
+      const sync = () => {
+        const option = select.selectedOptions[0];
+        value.textContent = option?.textContent || 'Selecione uma opção';
+        trigger.disabled = select.disabled;
+        trigger.title = option?.textContent || '';
+        if (isOpen) renderOptions();
+      };
+      const renderOptions = () => {
+        menu.replaceChildren();
+        if (!select.options.length) {
+          const empty = document.createElement('div');
+          empty.className = 'custom-select-empty';
+          empty.textContent = 'Nenhuma opção disponível';
+          menu.append(empty);
+          return;
+        }
+        [...select.options].forEach((option, index) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'custom-select-option';
+          item.setAttribute('role', 'option');
+          item.setAttribute('aria-selected', String(option.value === select.value));
+          item.disabled = option.disabled;
+          item.tabIndex = -1;
+          const text = document.createElement('span');
+          text.textContent = option.textContent;
+          const check = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          check.setAttribute('viewBox', '0 0 20 20');
+          check.setAttribute('fill', 'none');
+          check.setAttribute('aria-hidden', 'true');
+          check.classList.add('custom-select-check');
+          check.innerHTML = '<path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
+          item.append(text, check);
+          item.addEventListener('click', () => {
+            if (option.disabled) return;
+            select.value = option.value;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            close(true);
+          });
+          item.addEventListener('focus', () => { activeIndex = index; });
+          menu.append(item);
+        });
+      };
+      const positionMenu = () => {
+        if (!isOpen) return;
+        const rect = trigger.getBoundingClientRect();
+        if (rect.bottom <= 0 || rect.top >= window.innerHeight) { close(false); return; }
+        const gap = 6;
+        const below = window.innerHeight - rect.bottom - gap - 8;
+        const above = rect.top - gap - 8;
+        const menuHeight = Math.min(menu.scrollHeight, 280);
+        const placeAbove = below < Math.min(menuHeight, 170) && above > below;
+        const available = Math.max(100, placeAbove ? above : below);
+        menu.style.maxHeight = `${Math.min(280, available)}px`;
+        menu.style.width = `${rect.width}px`;
+        menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8))}px`;
+        menu.style.top = `${placeAbove ? Math.max(8, rect.top - Math.min(menu.scrollHeight, available) - gap) : rect.bottom + gap}px`;
+      };
+      const focusOption = index => {
+        const items = [...menu.querySelectorAll('.custom-select-option:not(:disabled)')];
+        if (!items.length) return;
+        activeIndex = Math.max(0, Math.min(index, items.length - 1));
+        items[activeIndex].focus();
+        items[activeIndex].scrollIntoView({ block: 'nearest' });
+      };
+      const open = (focusIndex = currentIndex()) => {
+        if (isOpen || trigger.disabled) return;
+        isOpen = true;
+        wrapper.classList.add('is-open');
+        trigger.setAttribute('aria-expanded', 'true');
+        renderOptions();
+        menu.classList.add('is-visible');
+        positionMenu();
+        focusOption(focusIndex);
+      };
+      const close = (restoreFocus = false) => {
+        if (!isOpen) return;
+        isOpen = false;
+        wrapper.classList.remove('is-open');
+        trigger.setAttribute('aria-expanded', 'false');
+        menu.classList.remove('is-visible');
+        if (restoreFocus) trigger.focus();
+      };
+      const handleOutsidePointer = event => {
+        if (isOpen && !wrapper.contains(event.target) && !menu.contains(event.target)) close(false);
+      };
+      const handleViewportChange = () => positionMenu();
+      trigger.addEventListener('click', () => isOpen ? close(false) : open());
+      trigger.addEventListener('keydown', event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          open(event.key === 'ArrowDown' ? currentIndex() : currentIndex() - 1);
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open();
+        }
+      });
+      menu.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); close(true); }
+        else if (event.key === 'Tab') close(false);
+        else if (event.key === 'ArrowDown') { event.preventDefault(); focusOption(activeIndex + 1); }
+        else if (event.key === 'ArrowUp') { event.preventDefault(); focusOption(activeIndex - 1); }
+        else if (event.key === 'Home') { event.preventDefault(); focusOption(0); }
+        else if (event.key === 'End') { event.preventDefault(); focusOption(menu.querySelectorAll('.custom-select-option:not(:disabled)').length - 1); }
+      });
+      document.addEventListener('pointerdown', handleOutsidePointer);
+      window.addEventListener('resize', handleViewportChange);
+      window.addEventListener('scroll', handleViewportChange, true);
+      select.addEventListener('change', sync);
+      select.addEventListener('custom-select-sync', sync);
+      const optionsObserver = new MutationObserver(sync);
+      optionsObserver.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'label'] });
+      const cleanupObserver = new MutationObserver(() => {
+        if (wrapper.isConnected) return;
+        close(false);
+        menu.remove();
+        optionsObserver.disconnect();
+        cleanupObserver.disconnect();
+        document.removeEventListener('pointerdown', handleOutsidePointer);
+        window.removeEventListener('resize', handleViewportChange);
+        window.removeEventListener('scroll', handleViewportChange, true);
+        select.removeEventListener('change', sync);
+        select.removeEventListener('custom-select-sync', sync);
+      });
+      cleanupObserver.observe(document.body, { childList: true, subtree: true });
+      sync();
+      return wrapper;
+    }
+
+    document.querySelectorAll('select').forEach(enhanceSelect);
+    const map = L.map('map', { zoomControl: false, attributionControl: false, scrollWheelZoom: true }).setView([-29.2, -52.2], 6);
+    L.control.attribution({ position: 'bottomleft' }).addTo(map);
+    map.on(L.Draw.Event.CREATED, event => {
+      event.layer.setStyle(kmlDrawStyle);
+      event.layer.kmlName = `Área ${editableAreas.getLayers().length + 1}`;
+      attachKmlDeleteHandle(event.layer);
+      editableAreas.addLayer(event.layer);
+      renderKmlAreaList();
+      void persistKmlArea(event.layer).catch(showKmlPersistenceError);
+    });
+    map.on(L.Draw.Event.EDITED, event => {
+      event.layers.eachLayer(layer => scheduleKmlAreaSave(layer));
+      editableAreas.eachLayer(layer => layer.kmlDeleteMarker?.setLatLng(layer.getBounds().getCenter()));
+      renderKmlAreaList();
+    });
+    map.on(L.Draw.Event.DELETED, renderKmlAreaList);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    map.createPane('radarPane');
+    map.getPane('radarPane').style.zIndex = 450;
+    map.getPane('radarPane').style.pointerEvents = 'none';
+    map.createPane('drawingPane');
+    map.getPane('drawingPane').style.zIndex = 520;
+    const editableAreas = L.featureGroup().addTo(map);
+    const kmlDrawStyle = { pane: 'drawingPane', color: '#f28c00', weight: 2, opacity: 1, fillColor: '#d49696', fillOpacity: 0 };
+    const kmlEditStyle = { ...kmlDrawStyle, color: '#007aff', fillColor: '#007aff' };
+    function getKmlAreaStyle(layer) {
+      const alertColors = { amarelo: '#ffd400', laranja: '#f28c00', vermelho: '#ea4343' };
+      const color = alertColors[layer.kmlAlert?.level];
+      return color ? { ...kmlDrawStyle, color } : kmlDrawStyle;
+    }
+    const polygonPreviewStyle = { ...kmlDrawStyle, color: '#007aff', fillColor: '#007aff' };
+    const polygonVertexIcon = L.divIcon({
+      className: 'leaflet-div-icon leaflet-editing-icon radar-polygon-vertex',
+      iconSize: [10, 10],
+      iconAnchor: [5, 5]
+    });
+    L.drawLocal.draw.toolbar.buttons.polygon = 'Desenhar polígono';
+    L.drawLocal.edit.toolbar.buttons.edit = 'Editar áreas';
+    L.drawLocal.edit.toolbar.buttons.remove = 'Remover áreas';
+    L.drawLocal.draw.handlers.polygon.tooltip.start = 'Clique para iniciar o polígono.';
+    L.drawLocal.draw.handlers.polygon.tooltip.cont = 'Clique para continuar.';
+    L.drawLocal.draw.handlers.polygon.tooltip.end = 'Clique no primeiro ponto para fechar.';
+    let polygonCreateButton = null;
+    const polygonDrawOptions = {
+      allowIntersection: false, showArea: true, metric: true,
+      shapeOptions: polygonPreviewStyle, icon: polygonVertexIcon
+    };
+    const polygonDrawHandler = new L.Draw.Polygon(map, polygonDrawOptions);
+    const syncPolygonCreateButton = () => {
+      polygonCreateButton?.setAttribute('aria-pressed', String(polygonDrawHandler.enabled()));
+    };
+    polygonDrawHandler.on('enabled disabled', syncPolygonCreateButton);
+    const polygonCreateControl = L.control({ position: 'topright' });
+    polygonCreateControl.onAdd = () => {
+      const button = L.DomUtil.create('button', 'polygon-create-control');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Criar novo polígono');
+      button.setAttribute('data-tooltip', 'Criar polígono');
+      button.setAttribute('aria-pressed', 'false');
+      button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+      polygonCreateButton = button;
+      L.DomEvent.disableClickPropagation(button);
+      L.DomEvent.disableScrollPropagation(button);
+      L.DomEvent.on(button, 'click', event => {
+        L.DomEvent.stop(event);
+        if (polygonDrawHandler.enabled()) polygonDrawHandler.disable();
+        else polygonDrawHandler.enable();
+        syncPolygonCreateButton();
+      });
+      syncPolygonCreateButton();
+      return button;
+    };
+    polygonCreateControl.addTo(map);
+    const radarStates = new Map();
+    const sourceConfigs = {
+      chapeco: { label: 'Chapecó', checkbox: document.querySelector('#show-chapeco'), select: document.querySelector('#file-chapeco'), loopButton: document.querySelector('#loop-chapeco'), color: '#d52c26', looping: false, loopGeneration: 0, loopTimer: null, loopFiles: [], loopIndex: 0 },
+      poa: { label: 'Porto Alegre (POA)', checkbox: document.querySelector('#show-poa'), select: document.querySelector('#file-poa'), loopButton: document.querySelector('#loop-poa'), color: '#2878d0', looping: false, loopGeneration: 0, loopTimer: null, loopFiles: [], loopIndex: 0 }
+    };
     let remoteFilesById = new Map();
     let refreshBusy = false;
+    let radarUpdateToastTimer = null;
+    const NOTIFICATION_STORAGE_KEY = 'cmdec.radar.notifications.v1';
+    const RADAR_SEEN_STORAGE_KEY = 'cmdec.radar.latest-seen.v1';
+    const NOTIFICATION_INITIALIZED_KEY = 'cmdec.radar.notifications-initialized.v1';
+
+    function readLocalJson(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
+      catch { return fallback; }
+    }
+
+    let radarNotifications = readLocalJson(NOTIFICATION_STORAGE_KEY, []);
+    radarNotifications = Array.isArray(radarNotifications)
+      ? radarNotifications.filter(item => item && typeof item.id === 'string' && ['chapeco', 'poa'].includes(item.source)).slice(0, 5)
+      : [];
+    let lastSeenRadarUpdates = readLocalJson(RADAR_SEEN_STORAGE_KEY, {});
+    if (!lastSeenRadarUpdates || typeof lastSeenRadarUpdates !== 'object' || Array.isArray(lastSeenRadarUpdates)) lastSeenRadarUpdates = {};
+    let notificationsInitialized = readLocalJson(NOTIFICATION_INITIALIZED_KEY, false) === true;
+
+    function saveRadarNotifications() {
+      try {
+        localStorage.setItem(NOTIFICATION_STORAGE_KEY, JSON.stringify(radarNotifications));
+        localStorage.setItem(RADAR_SEEN_STORAGE_KEY, JSON.stringify(lastSeenRadarUpdates));
+        localStorage.setItem(NOTIFICATION_INITIALIZED_KEY, JSON.stringify(notificationsInitialized));
+      } catch { /* A centralização segue funcionando durante a sessão sem armazenamento local. */ }
+    }
+
+    function formatRadarNotificationTime(value) {
+      const date = new Date(value);
+      if (!Number.isFinite(date.getTime())) return 'Horário indisponível';
+      const time = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const day = date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      return `Última atualização · ${time} · ${day}`;
+    }
+
+    function showRadarUpdateToast(sources) {
+      const labels = [...sources].map(source => source === 'poa' ? 'POA' : 'Chapecó');
+      radarUpdateToastLabel.textContent = labels.length > 1
+        ? `Radares ${labels.join(' e ')} atualizados`
+        : `Radar ${labels[0]} atualizado`;
+      radarUpdateToast.hidden = false;
+      if (radarUpdateToastTimer) clearTimeout(radarUpdateToastTimer);
+      radarUpdateToastTimer = setTimeout(() => {
+        radarUpdateToast.hidden = true;
+        radarUpdateToastTimer = null;
+      }, 2000);
+    }
+
+    function renderNotificationCenter() {
+      notificationList.replaceChildren();
+      const unreadCount = radarNotifications.filter(item => !item.read).length;
+      notificationBadge.hidden = unreadCount === 0;
+      notificationBadge.textContent = unreadCount > 9 ? '9+' : String(unreadCount);
+      notificationSummary.textContent = radarNotifications.length
+        ? `${radarNotifications.length} ${radarNotifications.length === 1 ? 'atualização recente' : 'atualizações recentes'}`
+        : 'Atualizações recentes dos radares';
+
+      if (!radarNotifications.length) {
+        const empty = document.createElement('div');
+        empty.className = 'notification-empty';
+        empty.textContent = 'Nenhuma atualização registrada ainda.';
+        notificationList.append(empty);
+        return;
+      }
+
+      for (const notification of radarNotifications) {
+        const item = document.createElement('article');
+        item.className = `notification-item${notification.read ? '' : ' is-unread'}`;
+        const sourceBadge = document.createElement('span');
+        sourceBadge.className = 'notification-source-badge';
+        sourceBadge.textContent = notification.source === 'poa' ? 'POA' : 'CHP';
+        sourceBadge.setAttribute('aria-hidden', 'true');
+        const copy = document.createElement('div');
+        copy.className = 'notification-item-copy';
+        const title = document.createElement('strong');
+        title.textContent = notification.source === 'poa' ? 'Porto Alegre (POA)' : 'Chapecó';
+        const timestamp = document.createElement('span');
+        timestamp.textContent = formatRadarNotificationTime(notification.modifiedAt);
+        copy.append(title, timestamp);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'notification-delete';
+        remove.textContent = '×';
+        remove.title = 'Excluir notificação';
+        remove.setAttribute('aria-label', `Excluir notificação de ${title.textContent}, ${timestamp.textContent}`);
+        remove.addEventListener('click', () => {
+          radarNotifications = radarNotifications.filter(entry => entry.id !== notification.id);
+          saveRadarNotifications();
+          renderNotificationCenter();
+        });
+        item.append(sourceBadge, copy, remove);
+        notificationList.append(item);
+      }
+    }
+
+    function radarFileUpdateId(file) {
+      return `${file.source}|${file.name}|${file.modifiedAt || ''}|${file.size ?? ''}`;
+    }
+
+    function updateRadarNotifications(files) {
+      const recentFiles = files.filter(file => ['chapeco', 'poa'].includes(file.source))
+        .sort((a, b) => (Date.parse(b.modifiedAt) || 0) - (Date.parse(a.modifiedAt) || 0));
+      if (!recentFiles.length) return;
+
+      if (!notificationsInitialized) {
+        const initialItems = recentFiles.slice(0, 5).map(file => ({
+          id: radarFileUpdateId(file), source: file.source,
+          modifiedAt: file.modifiedAt || new Date().toISOString(), read: true
+        }));
+        const initialIds = new Set(initialItems.map(item => item.id));
+        radarNotifications = [...initialItems, ...radarNotifications.filter(item => !initialIds.has(item.id))].slice(0, 5);
+        for (const source of Object.keys(sourceConfigs)) {
+          const latest = recentFiles.find(file => file.source === source);
+          if (latest) lastSeenRadarUpdates[source] = radarFileUpdateId(latest);
+        }
+        notificationsInitialized = true;
+        saveRadarNotifications();
+        renderNotificationCenter();
+        return;
+      }
+
+      let changed = false;
+      const updatedSources = new Set();
+      for (const source of Object.keys(sourceConfigs)) {
+        const sourceFiles = recentFiles.filter(file => file.source === source);
+        const latest = sourceFiles[0];
+        if (!latest) continue;
+        const latestId = radarFileUpdateId(latest);
+        const seenId = lastSeenRadarUpdates[source];
+        if (seenId === latestId) continue;
+        const seenIndex = sourceFiles.findIndex(file => radarFileUpdateId(file) === seenId);
+        const newFiles = seenIndex > 0 ? sourceFiles.slice(0, seenIndex).reverse() : [latest];
+        for (const file of newFiles) {
+          const id = radarFileUpdateId(file);
+          if (radarNotifications.some(item => item.id === id)) continue;
+          radarNotifications.unshift({
+            id, source, modifiedAt: file.modifiedAt || new Date().toISOString(), read: false
+          });
+          updatedSources.add(source);
+          changed = true;
+        }
+        lastSeenRadarUpdates[source] = latestId;
+      }
+      radarNotifications.sort((a, b) => (Date.parse(b.modifiedAt) || 0) - (Date.parse(a.modifiedAt) || 0));
+      radarNotifications = radarNotifications.slice(0, 5);
+      saveRadarNotifications();
+      if (changed) {
+        renderNotificationCenter();
+        showRadarUpdateToast(updatedSources);
+      }
+    }
+
+    function positionNotificationCenter() {
+      if (notificationCenter.hidden) return;
+      const triggerRect = notificationToggle.getBoundingClientRect();
+      const panelRect = notificationCenter.getBoundingClientRect();
+      const left = Math.max(12, Math.min(triggerRect.right - panelRect.width, window.innerWidth - panelRect.width - 12));
+      const top = Math.max(12, Math.min(triggerRect.bottom + 8, window.innerHeight - panelRect.height - 12));
+      notificationCenter.style.left = `${left}px`;
+      notificationCenter.style.top = `${top}px`;
+    }
+
+    function closeNotificationCenter(returnFocus = false) {
+      notificationCenter.hidden = true;
+      notificationToggle.setAttribute('aria-expanded', 'false');
+      window.removeEventListener('resize', positionNotificationCenter);
+      window.removeEventListener('scroll', positionNotificationCenter, true);
+      if (returnFocus) notificationToggle.focus();
+    }
+
+    notificationToggle.addEventListener('click', () => {
+      if (!notificationCenter.hidden) {
+        closeNotificationCenter();
+        return;
+      }
+      radarNotifications = radarNotifications.map(item => ({ ...item, read: true }));
+      saveRadarNotifications();
+      renderNotificationCenter();
+      notificationCenter.hidden = false;
+      notificationToggle.setAttribute('aria-expanded', 'true');
+      positionNotificationCenter();
+      window.addEventListener('resize', positionNotificationCenter);
+      window.addEventListener('scroll', positionNotificationCenter, true);
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!notificationCenter.hidden && !notificationCenter.contains(event.target) && !notificationToggle.contains(event.target)) closeNotificationCenter();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !notificationCenter.hidden) closeNotificationCenter(true);
+    });
+    renderNotificationCenter();
 
     const palette = [
       [-10, [38, 55, 70]], [0, [38, 75, 145]], [10, [24, 105, 210]],
@@ -83,6 +995,14 @@
     function attr(element, name, fallback = null) {
       const value = element?.getAttribute(name);
       return value === null || value === '' ? fallback : value;
+    }
+
+    function radarCoordinates(latitude, longitude) {
+      if (latitude === null || latitude === undefined || latitude === '' || longitude === null || longitude === undefined || longitude === '') return null;
+      const lat = Number(latitude);
+      const lon = Number(longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+      return { latitude: lat, longitude: lon };
     }
 
     function headerNumber(slice, pargroup, name, fallback) {
@@ -173,9 +1093,12 @@
       }
       if (!parsed.length) throw new Error('Não encontrei dados dBZ neste volume.');
       const sensor = volume.querySelector('sensorinfo');
+      const latitude = sensor?.querySelector('lat')?.textContent?.trim() ?? sensor?.getAttribute('lat');
+      const longitude = sensor?.querySelector('lon')?.textContent?.trim() ?? sensor?.getAttribute('lon');
       return {
         parsed,
         fields: ['dBZ'],
+        location: radarCoordinates(latitude, longitude),
         info: [sensor?.getAttribute('name') || 'Radar', scan.getAttribute('datetimehighaccuracy') || scan.getAttribute('date')].filter(Boolean).join(' · ')
       };
     }
@@ -266,10 +1189,12 @@
         const time = String(h5Attribute(rootWhat, 'time', ''));
         const latitude = h5Attribute(rootWhere, 'lat');
         const longitude = h5Attribute(rootWhere, 'lon');
+        const location = radarCoordinates(latitude, longitude);
         const elevationAngles = parsed.map(sweep => Number.isFinite(sweep.angle) ? sweep.angle.toFixed(1) : '?').join(', ');
         return {
           parsed,
           fields: availableFields,
+          location,
           info: `${source} · ${date} ${time} · ${parsed.length} elevações (${elevationAngles}°) · ${latitude}, ${longitude}`
         };
       } finally {
@@ -291,115 +1216,744 @@
       return palette[palette.length - 1][1];
     }
 
-    function render(sweep) {
-      if (!sweep) return;
-      const size = canvas.width;
-      const image = ctx.createImageData(size, size);
-      const pixels = image.data;
-      const center = (size - 1) / 2;
-      const radius = size * 0.47;
-      const maxKm = sweep.startKm + sweep.bins * sweep.stepKm;
-      const rayForAngle = new Uint16Array(1440);
-      for (let slot = 0; slot < rayForAngle.length; slot++) {
-        const angle = slot / 4;
-        let best = 0, distance = 360;
-        for (let r = 0; r < sweep.rays; r++) {
-          const delta = Math.abs(((angle - sweep.angles[r] + 540) % 360) - 180);
-          if (delta < distance) { distance = delta; best = r; }
+    const RADAR_EARTH_RADIUS_M = 6371008.8;
+    const RADAR_RASTER_SIZE = 800;
+
+    function buildRayLookup(sweep) {
+      const lookup = new Uint16Array(1440);
+      for (let slot = 0; slot < lookup.length; slot++) {
+        const bearing = slot / 4;
+        let bestRay = 0;
+        let smallestDelta = 360;
+        for (let ray = 0; ray < sweep.rays; ray++) {
+          const delta = Math.abs(((bearing - sweep.angles[ray] + 540) % 360) - 180);
+          if (delta < smallestDelta) { smallestDelta = delta; bestRay = ray; }
         }
-        rayForAngle[slot] = best;
+        lookup[slot] = bestRay;
       }
-      const scale = sweep.scale;
-      const offset = sweep.offset;
-      for (let y = 0; y < size; y++) {
-        const dy = center - y;
-        for (let x = 0; x < size; x++) {
-          const dx = x - center;
-          const distance = Math.hypot(dx, dy);
-          if (distance > radius) continue;
-          const km = distance / radius * maxKm;
-          const bin = Math.floor((km - sweep.startKm) / sweep.stepKm);
-          if (bin < 0 || bin >= sweep.bins) continue;
-          let bearing = Math.atan2(dx, dy) * 180 / Math.PI;
-          if (bearing < 0) bearing += 360;
-          const ray = rayForAngle[Math.round(bearing * 4) % 1440];
-          const raw = sweep.values[ray * sweep.bins + bin];
-          if (raw === sweep.nodata || raw === sweep.undetect) continue;
-          const dbz = raw * scale + offset;
-          const [r, g, b] = colorFor(dbz);
-          const p = (y * size + x) * 4;
-          pixels[p] = r; pixels[p + 1] = g; pixels[p + 2] = b; pixels[p + 3] = 255;
-        }
-      }
-      ctx.clearRect(0, 0, size, size);
-      ctx.putImageData(image, 0, 0);
-      ctx.save();
-      ctx.strokeStyle = 'rgba(220,235,245,.45)'; ctx.lineWidth = 1;
-      ctx.fillStyle = '#d8e3ec'; ctx.font = '12px system-ui';
-      for (const km of [60, 120, 180, 240].filter(k => k < maxKm)) {
-        const r = radius * km / maxKm;
-        ctx.beginPath(); ctx.arc(center, center, r, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillText(`${km} km`, center + 4, center - r - 3);
-      }
-      ctx.restore();
+      return lookup;
     }
 
-    async function loadVolume(file, sourceLabel = null) {
-      status.textContent = 'Lendo volume e descompactando os dados…';
-      elevationSelect.disabled = true;
+    async function createGeoreferencedRaster(sweep, location, state, generation) {
+      const size = RADAR_RASTER_SIZE;
+      const latitude = location.latitude * Math.PI / 180;
+      const maxRangeKm = sweep.startKm + sweep.bins * sweep.stepKm;
+      const maxRangeM = maxRangeKm * 1000;
+      const angularRadius = maxRangeM / RADAR_EARTH_RADIUS_M;
+      const latDelta = angularRadius * 180 / Math.PI;
+      const lonDelta = Math.asin(Math.sin(angularRadius) / Math.cos(latitude)) * 180 / Math.PI;
+      const south = Math.max(-85, location.latitude - latDelta);
+      const north = Math.min(85, location.latitude + latDelta);
+      const west = location.longitude - lonDelta;
+      const east = location.longitude + lonDelta;
+      const northMercator = Math.log(Math.tan(Math.PI / 4 + north * Math.PI / 360));
+      const southMercator = Math.log(Math.tan(Math.PI / 4 + south * Math.PI / 360));
+      const imageCanvas = document.createElement('canvas');
+      imageCanvas.width = size;
+      imageCanvas.height = size;
+      const imageContext = imageCanvas.getContext('2d', { willReadFrequently: false });
+      const image = imageContext.createImageData(size, size);
+      const pixels = image.data;
+      const radiansPerDegree = Math.PI / 180;
+      const eastByColumn = new Float32Array(size);
+      const northByRow = new Float32Array(size);
+      const cosRadarLatitude = Math.cos(latitude);
+      for (let x = 0; x < size; x++) {
+        const lon = west + (x + 0.5) / size * (east - west);
+        eastByColumn[x] = (lon - location.longitude) * radiansPerDegree * RADAR_EARTH_RADIUS_M * cosRadarLatitude;
+      }
+      for (let y = 0; y < size; y++) {
+        const mercatorY = northMercator + (y + 0.5) / size * (southMercator - northMercator);
+        const rowLatitude = (2 * Math.atan(Math.exp(mercatorY)) - Math.PI / 2) * 180 / Math.PI;
+        northByRow[y] = (rowLatitude - location.latitude) * radiansPerDegree * RADAR_EARTH_RADIUS_M;
+      }
+
+      const rayLookup = buildRayLookup(sweep);
+      for (let y = 0; y < size; y++) {
+        const northing = northByRow[y];
+        for (let x = 0; x < size; x++) {
+          const easting = eastByColumn[x];
+          const distance = Math.hypot(easting, northing);
+          if (distance > maxRangeM) continue;
+          const bin = Math.floor((distance / 1000 - sweep.startKm) / sweep.stepKm);
+          if (bin < 0 || bin >= sweep.bins) continue;
+          let bearing = Math.atan2(easting, northing) * 180 / Math.PI;
+          if (bearing < 0) bearing += 360;
+          const ray = rayLookup[Math.round(bearing * 4) % rayLookup.length];
+          const raw = sweep.values[ray * sweep.bins + bin];
+          if (raw === sweep.nodata || raw === sweep.undetect) continue;
+          const [red, green, blue] = colorFor(raw * sweep.scale + sweep.offset);
+          const pixel = (y * size + x) * 4;
+          pixels[pixel] = red;
+          pixels[pixel + 1] = green;
+          pixels[pixel + 2] = blue;
+          pixels[pixel + 3] = 255;
+        }
+        if (y % 64 === 63) {
+          if (generation !== state.overlayGeneration) return null;
+          await new Promise(requestAnimationFrame);
+        }
+      }
+      imageContext.putImageData(image, 0, 0);
+      const blob = await new Promise(resolve => imageCanvas.toBlob(resolve, 'image/png'));
+      if (!blob || generation !== state.overlayGeneration) return null;
+      return {
+        blob,
+        bounds: L.latLngBounds([[south, west], [north, east]]),
+        maxRangeKm
+      };
+    }
+
+    function removeRadarOverlay(state) {
+      state.overlayGeneration++;
+      if (state.overlay) map.removeLayer(state.overlay);
+      if (state.overlayUrl) URL.revokeObjectURL(state.overlayUrl);
+      if (state.centerMarker) map.removeLayer(state.centerMarker);
+      state.overlay = null;
+      state.overlayUrl = null;
+      state.centerMarker = null;
+      state.bounds = null;
+    }
+
+    function setRadarVisibility(state, visible) {
+      state.visible = visible;
+      if (state.overlay) {
+        if (visible) state.overlay.addTo(map);
+        else map.removeLayer(state.overlay);
+      }
+      if (state.centerMarker) {
+        if (visible) state.centerMarker.addTo(map);
+        else map.removeLayer(state.centerMarker);
+      }
+      updateVisibleRadarStatus();
+    }
+
+    function updateVisibleRadarStatus() {
+      const labels = [...radarStates.values()].filter(state => state.visible).map(state => state.label);
+      status.textContent = labels.length ? `Radares visíveis: ${labels.join(' + ')}` : 'Nenhum radar selecionado no mapa.';
+    }
+
+    function attachKmlDeleteHandle(layer) {
+      let hideTimer = null;
+      const icon = L.divIcon({
+        className: 'kml-delete-marker',
+        iconSize: [140, 44],
+        iconAnchor: [70, 22],
+        html: '<div class="kml-context-actions" role="group" aria-label="Ações da área"><button class="kml-context-button delete" type="button" data-kml-action="delete" aria-label="Excluir área" title="Excluir área"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="kml-context-button edit" type="button" data-kml-action="edit" aria-label="Editar polígono" title="Editar polígono" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="kml-context-button alert" type="button" data-kml-action="alert" aria-label="Criar alerta para esta área" title="Criar alerta"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 3v5m-2.5-2.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>'
+      });
+      const deleteMarker = L.marker(layer.getBounds().getCenter(), { icon, keyboard: true, zIndexOffset: 1500 });
+      deleteMarker.on('add', () => {
+        const actionLabels = { delete: 'Excluir', edit: 'Editar', alert: 'Criar alerta' };
+        for (const [action, label] of Object.entries(actionLabels)) {
+          const button = deleteMarker.getElement()?.querySelector(`[data-kml-action="${action}"]`);
+          button?.removeAttribute('title');
+          button?.setAttribute('data-tooltip', label);
+        }
+      });
+      layer.kmlDeleteMarker = deleteMarker;
+      const show = () => {
+        if (hideTimer) clearTimeout(hideTimer);
+        hideTimer = null;
+        deleteMarker.setLatLng(layer.getBounds().getCenter());
+        if (!map.hasLayer(deleteMarker)) deleteMarker.addTo(map);
+        deleteMarker.getElement()?.querySelector('[data-kml-action="edit"]')?.setAttribute('aria-pressed', String(Boolean(layer.kmlEditing)));
+      };
+      const scheduleHide = () => {
+        if (hideTimer) clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          if (map.hasLayer(deleteMarker)) map.removeLayer(deleteMarker);
+          hideTimer = null;
+        }, 650);
+      };
+      deleteMarker.on('mouseover', () => { if (hideTimer) clearTimeout(hideTimer); hideTimer = null; });
+      deleteMarker.on('mouseout', scheduleHide);
+      deleteMarker.on('click', event => {
+        const target = event.originalEvent?.target?.closest('[data-kml-action]');
+        if (!target) return;
+        L.DomEvent.stop(event.originalEvent);
+        if (target.dataset.kmlAction === 'delete') {
+          void deleteKmlArea(layer).then(renderKmlAreaList).catch(showKmlPersistenceError);
+        } else if (target.dataset.kmlAction === 'edit') toggleKmlPolygonEditing(layer);
+        else if (target.dataset.kmlAction === 'alert') openKmlAlertDialog(layer);
+      });
+      layer.on('mouseover', show);
+      layer.on('mouseout', scheduleHide);
+      layer.on('click', show);
+      layer.on('edit', () => {
+        deleteMarker.setLatLng(layer.getBounds().getCenter());
+        renderKmlAreaList();
+        scheduleKmlAreaSave(layer);
+      });
+      layer.on('remove', () => {
+        if (hideTimer) clearTimeout(hideTimer);
+        layer.editing?.disable();
+        layer.kmlEditing = false;
+        if (map.hasLayer(deleteMarker)) map.removeLayer(deleteMarker);
+      });
+    }
+
+    function toggleKmlPolygonEditing(layer) {
+      if (!layer.editing || typeof layer.editing.enable !== 'function') {
+        status.textContent = 'Não foi possível iniciar a edição deste polígono.';
+        return;
+      }
+      if (layer.kmlEditing) {
+        layer.editing.disable();
+        layer.kmlEditing = false;
+        layer.setStyle(getKmlAreaStyle(layer));
+      } else {
+        editableAreas.eachLayer(other => {
+          if (other !== layer && other.kmlEditing) {
+            other.editing?.disable();
+            other.kmlEditing = false;
+            other.setStyle(getKmlAreaStyle(other));
+            other.kmlDeleteMarker?.getElement()?.querySelector('[data-kml-action="edit"]')?.setAttribute('aria-pressed', 'false');
+          }
+        });
+        layer.setStyle(kmlEditStyle);
+        layer.editing.enable();
+        layer.kmlEditing = true;
+      }
+      layer.kmlDeleteMarker?.getElement()?.querySelector('[data-kml-action="edit"]')?.setAttribute('aria-pressed', String(layer.kmlEditing));
+    }
+
+    const KML_ALERT_LEVELS = [
+      { value: 'amarelo', label: 'Amarelo', condition: 'ATENÇÃO', risk: 'MODERADO', severity: 'Moderada', action: 'Observar', color: '#ffd400' },
+      { value: 'laranja', label: 'Laranja', condition: 'ALERTA', risk: 'ALTO', severity: 'Alta', action: 'Preparar', color: '#f28c00' },
+      { value: 'vermelho', label: 'Vermelho', condition: 'ALERTA', risk: 'MUITO ALTO', severity: 'Muito alta', action: 'Agir', color: '#ea4343' }
+    ];
+    const KML_ALERT_CATEGORIES = [
+      'Tempestade Local/Convectiva - Granizo', 'Tempestade Local/Convectiva - Vendaval',
+      'Vendaval', 'Chuvas Intensas'
+    ];
+    const KML_ALERT_EVENTS = [
+      'tempestade c/ granizo e vento', 'tempestade c/ vento e granizo', 'chuva, granizo e vento',
+      'chuva intensa', 'chuva volumosa', 'tempestade c/ granizo grande', 'chuva intensa e volumosa',
+      'rajada de vento de xx-xx km/h', 'rajada acima de xx km/h', 'chuva e vento',
+      'chuva, vento e granizo', 'granizo, vento e chuva', 'chuva persistente'
+    ];
+    KML_ALERT_LEVELS.forEach(level => alertLevelSelect.add(new Option(level.label, level.value)));
+    KML_ALERT_CATEGORIES.forEach(category => alertCategorySelect.add(new Option(category, category)));
+    KML_ALERT_EVENTS.forEach(eventName => alertEventSelect.add(new Option(eventName, eventName)));
+
+    function localDateTimeValue(date) {
+      const pad = value => String(value).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function formatAlertTime(value, fallback) {
+      if (!value) return fallback;
+      const [hours, minutes] = value.split(':');
+      return `${hours}h${minutes}`;
+    }
+
+    function openKmlAlertDialog(layer) {
+      activeAlertLayer = layer;
+      const settings = layer.kmlAlert || {};
+      alertDialogTitle.textContent = 'Criar alerta';
+      alertDialogArea.textContent = layer.kmlName || 'Área desenhada';
+      alertLevelSelect.value = settings.level || 'laranja';
+      alertCategorySelect.value = settings.category || (alertLevelSelect.value === 'amarelo'
+        ? 'Tempestade Local/Convectiva - Granizo' : 'Tempestade Local/Convectiva - Vendaval');
+      alertEventSelect.value = settings.event || (alertLevelSelect.value === 'amarelo'
+        ? 'chuva, granizo e vento' : 'tempestade c/ vento e granizo');
+      syncCustomSelect(alertLevelSelect);
+      syncCustomSelect(alertCategorySelect);
+      syncCustomSelect(alertEventSelect);
+      alertLocationInput.value = settings.location || layer.kmlName || '';
+      const now = new Date();
+      alertStartTimeInput.value = settings.startValue || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      alertEndTimeInput.value = settings.endDateTime || '';
+      alertMessage.value = '';
+      alertCopyButton.disabled = true;
+      alertCopyStatus.textContent = '';
+      alertDialog.showModal();
+    }
+
+    function buildKmlAlertMessage(layer) {
+      const level = KML_ALERT_LEVELS.find(item => item.value === alertLevelSelect.value) || KML_ALERT_LEVELS[1];
+      const eventName = alertEventSelect.value.trim();
+      const eventSentence = eventName ? eventName.charAt(0).toUpperCase() + eventName.slice(1) : 'Tempestade';
+      const category = alertCategorySelect.value;
+      const location = alertLocationInput.value.trim() || layer.kmlName || 'área informada';
+      const startTime = formatAlertTime(alertStartTimeInput.value, '[hora inicial]');
+      const endTime = formatAlertTime(alertEndTimeInput.value.slice(11, 16), '[hora final]');
+      const delivery = level.value === 'amarelo' ? 'Redes Sociais' : 'SMS';
+      const placeIntro = level.value === 'amarelo'
+        ? `${eventSentence}, devem atuar em áreas de ${location}. Sugerimos o envio do seguinte alerta:`
+        : `${eventSentence}, atuam nas proximidades de ${location}. Sugerimos o envio do seguinte alerta:`;
+      const riskText = level.value === 'amarelo' ? 'alagamentos e destelhamento' : 'destelhamento';
+      const closing = level.value === 'amarelo' ? 'Fique atento.' : 'Mantenha-se seguro.';
+      return [
+        'Prezados,', '', placeIntro, '', `*Tipo de Envio*: ${delivery}`, '',
+        `*Categoria do Evento*: ${category}`, `*Hora Inicial*: ${startTime}`, `*Hora Final*: ${endTime}`,
+        `*Severidade*: ${level.severity}`, '*Urgência*: Esperado', '*Confiança*: Observado',
+        `*Ação Necessária*: ${level.action}`, '', '',
+        `RS: Alerta ${level.label.toUpperCase()}. Condição de ${level.condition} para ${eventName}. Risco ${level.risk} de ${riskText}. Validade até ${endTime}. ${closing}`
+      ].join('\n');
+    }
+
+    function generateKmlAlert() {
+      if (!activeAlertLayer) return;
+      const level = KML_ALERT_LEVELS.find(item => item.value === alertLevelSelect.value) || KML_ALERT_LEVELS[1];
+      const endDateTime = alertEndTimeInput.value;
+      activeAlertLayer.kmlAlert = {
+        level: level.value,
+        category: alertCategorySelect.value,
+        event: alertEventSelect.value,
+        location: alertLocationInput.value.trim() || activeAlertLayer.kmlName || '',
+        startTime: formatAlertTime(alertStartTimeInput.value, ''),
+        startValue: alertStartTimeInput.value,
+        endTime: formatAlertTime(endDateTime.slice(11, 16), ''),
+        endDateTime
+      };
+      activeAlertLayer.setStyle({ color: level.color });
+      void persistKmlArea(activeAlertLayer).catch(showKmlPersistenceError);
+      alertMessage.value = buildKmlAlertMessage(activeAlertLayer);
+      alertCopyButton.disabled = false;
+      alertCopyStatus.textContent = 'Texto gerado. Revise antes de copiar ou enviar.';
+    }
+
+    async function copyAlertMessage() {
+      if (!alertMessage.value) return;
+      try {
+        await navigator.clipboard.writeText(alertMessage.value);
+        alertCopyStatus.textContent = 'Mensagem copiada.';
+      } catch {
+        alertMessage.focus();
+        alertMessage.select();
+        let copied = false;
+        try { copied = document.execCommand('copy'); } catch {}
+        alertCopyStatus.textContent = copied ? 'Mensagem copiada.' : 'Selecione o texto e copie manualmente.';
+      }
+    }
+
+    function renderKmlAreaList() {
+      const layers = editableAreas.getLayers();
+      kmlCount.textContent = `${layers.length} ${layers.length === 1 ? 'área' : 'áreas'}`;
+      exportKmlButton.disabled = layers.length === 0;
+      clearKmlButton.disabled = layers.length === 0;
+      kmlAreaList.replaceChildren();
+      if (!layers.length) {
+        const empty = document.createElement('div');
+        empty.className = 'kml-area-empty';
+        empty.textContent = 'Nenhuma área desenhada.';
+        kmlAreaList.append(empty);
+        return;
+      }
+      layers.forEach((layer, index) => {
+        const row = document.createElement('label');
+        row.className = 'kml-area-row';
+        const number = document.createElement('span');
+        number.className = 'kml-area-index';
+        number.textContent = String(index + 1).padStart(2, '0');
+        const name = document.createElement('input');
+        name.type = 'text';
+        name.maxLength = 100;
+        name.value = layer.kmlName || `Área ${index + 1}`;
+        name.setAttribute('aria-label', `Nome da área ${index + 1}`);
+        name.addEventListener('input', () => {
+          layer.kmlName = name.value.trim() || `Área ${index + 1}`;
+          scheduleKmlAreaSave(layer);
+        });
+        name.addEventListener('change', () => { void persistKmlArea(layer).catch(showKmlPersistenceError); });
+        row.append(number, name);
+        kmlAreaList.append(row);
+      });
+    }
+
+    const kmlAreaSaveQueue = new WeakMap();
+    const kmlAreaSaveTimers = new WeakMap();
+
+    function showKmlPersistenceError(error) {
+      kmlPersistenceStatus.textContent = `Falha na persistência: ${error.message}`;
+      kmlPersistenceStatus.dataset.state = 'error';
+      console.error('Falha na persistência das áreas KML:', error);
+    }
+
+    function persistKmlArea(layer) {
+      const pendingTimer = kmlAreaSaveTimers.get(layer);
+      if (pendingTimer) clearTimeout(pendingTimer);
+      kmlAreaSaveTimers.delete(layer);
+      const previous = kmlAreaSaveQueue.get(layer);
+      const operation = (previous ? previous.catch(() => {}) : Promise.resolve()).then(async () => {
+        const isUpdate = Boolean(layer.kmlAreaId);
+        const url = isUpdate ? `/api/areas/${encodeURIComponent(layer.kmlAreaId)}` : '/api/areas';
+        const response = await fetch(url, {
+          method: isUpdate ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: layer.kmlName || 'Área sem nome',
+            geometry: layer.toGeoJSON().geometry,
+            alert: layer.kmlAlert || null
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.area?.id) throw new Error(result.error || `Falha HTTP ${response.status}.`);
+        layer.kmlAreaId = String(result.area.id);
+        kmlPersistenceStatus.textContent = 'Área salva no banco de dados.';
+        kmlPersistenceStatus.dataset.state = 'success';
+        return result.area;
+      });
+      kmlAreaSaveQueue.set(layer, operation);
+      return operation;
+    }
+
+    function scheduleKmlAreaSave(layer) {
+      const pendingTimer = kmlAreaSaveTimers.get(layer);
+      if (pendingTimer) clearTimeout(pendingTimer);
+      kmlAreaSaveTimers.set(layer, setTimeout(() => {
+        kmlAreaSaveTimers.delete(layer);
+        void persistKmlArea(layer).catch(showKmlPersistenceError);
+      }, 450));
+    }
+
+    async function deleteKmlArea(layer) {
+      const pendingTimer = kmlAreaSaveTimers.get(layer);
+      if (pendingTimer) clearTimeout(pendingTimer);
+      kmlAreaSaveTimers.delete(layer);
+      const pendingSave = kmlAreaSaveQueue.get(layer);
+      if (pendingSave) {
+        try { await pendingSave; }
+        catch (error) { if (layer.kmlAreaId) throw error; }
+      }
+      if (layer.kmlAreaId) {
+        const response = await fetch(`/api/areas/${encodeURIComponent(layer.kmlAreaId)}`, { method: 'DELETE' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Falha HTTP ${response.status}.`);
+      }
+      editableAreas.removeLayer(layer);
+      kmlPersistenceStatus.textContent = 'Área excluída do banco de dados.';
+      kmlPersistenceStatus.dataset.state = 'success';
+    }
+
+    async function loadSavedKmlAreas() {
+      try {
+        const response = await fetch('/api/areas', { cache: 'no-store' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Falha HTTP ${response.status}.`);
+        for (const record of result.areas || []) {
+          const layer = L.geoJSON(record.geometry, { pane: 'drawingPane', style: kmlDrawStyle }).getLayers()[0];
+          if (!layer) continue;
+          layer.kmlAreaId = String(record.id);
+          layer.kmlName = record.name;
+          layer.kmlAlert = record.alert || null;
+          layer.setStyle(getKmlAreaStyle(layer));
+          attachKmlDeleteHandle(layer);
+          editableAreas.addLayer(layer);
+        }
+        renderKmlAreaList();
+        kmlPersistenceStatus.textContent = `${(result.areas || []).length} ${result.areas?.length === 1 ? 'área carregada' : 'áreas carregadas'} do banco de dados.`;
+        kmlPersistenceStatus.dataset.state = 'success';
+      } catch (error) {
+        kmlPersistenceStatus.textContent = `Não foi possível carregar as áreas: ${error.message}`;
+        kmlPersistenceStatus.dataset.state = 'error';
+        console.error('Falha ao carregar áreas KML:', error);
+      }
+    }
+
+    function xmlEscape(value) {
+      return String(value).replace(/[&<>"']/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
+      })[character]);
+    }
+
+    function kmlCoordinates(ring) {
+      const points = ring.map(([longitude, latitude]) => [Number(longitude), Number(latitude)]);
+      if (points.length < 3 || points.some(point => !point.every(Number.isFinite))) {
+        throw new Error('Uma das áreas contém coordenadas inválidas.');
+      }
+      const first = points[0];
+      const last = points[points.length - 1];
+      if (first[0] !== last[0] || first[1] !== last[1]) points.push([...first]);
+      return points.map(([longitude, latitude]) => `${longitude.toFixed(7)},${latitude.toFixed(7)},0`).join(' ');
+    }
+
+    function kmlPolygon(coordinates) {
+      if (!Array.isArray(coordinates) || !coordinates.length) throw new Error('Uma das áreas não contém um contorno válido.');
+      const outer = `<outerBoundaryIs><LinearRing><coordinates>${kmlCoordinates(coordinates[0])}</coordinates></LinearRing></outerBoundaryIs>`;
+      const inner = coordinates.slice(1).map(ring => `<innerBoundaryIs><LinearRing><coordinates>${kmlCoordinates(ring)}</coordinates></LinearRing></innerBoundaryIs>`).join('');
+      return `<Polygon><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode>${outer}${inner}</Polygon>`;
+    }
+
+    function geometryToKml(geometry) {
+      if (geometry.type === 'Polygon') return kmlPolygon(geometry.coordinates);
+      if (geometry.type === 'MultiPolygon') return `<MultiGeometry>${geometry.coordinates.map(kmlPolygon).join('')}</MultiGeometry>`;
+      throw new Error('O KML aceita somente polígonos.');
+    }
+
+    function safeKmlFilename() {
+      return (kmlDocumentName.value || 'areas_radar').trim().replace(/\.kml$/i, '')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'areas_radar';
+    }
+
+    function kmlAlertExtendedData(alert) {
+      if (!alert) return '';
+      const values = [
+        ['nivel_alerta', alert.level], ['categoria_evento', alert.category],
+        ['evento_monitorado', alert.event], ['local_alerta', alert.location],
+        ['horario', alert.startTime], ['vigencia_final', alert.endDateTime || alert.endTime]
+      ].filter(([, value]) => value);
+      return `<ExtendedData>${values.map(([key, value]) => `<Data name="${key}"><value>${xmlEscape(value)}</value></Data>`).join('')}</ExtendedData>`;
+    }
+
+    function downloadKml() {
+      const layers = editableAreas.getLayers();
+      if (!layers.length) return;
+      const placemarks = layers.map((layer, index) => {
+        const feature = layer.toGeoJSON();
+        const name = layer.kmlName || `Área ${index + 1}`;
+        const style = layer.kmlAlert ? `#alert-${layer.kmlAlert.level}` : '#areaStyle';
+        return `<Placemark><name>${xmlEscape(name)}</name><styleUrl>${style}</styleUrl>${kmlAlertExtendedData(layer.kmlAlert)}${geometryToKml(feature.geometry)}</Placemark>`;
+      }).join('\n');
+      const documentName = kmlDocumentName.value.trim() || 'Áreas de radar';
+      const kml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',
+        `<name>${xmlEscape(documentName)}</name>`,
+        '<Style id="areaStyle"><LineStyle><color>ff008cf2</color><width>2</width></LineStyle><PolyStyle><color>00008cf2</color></PolyStyle></Style>',
+        '<Style id="alert-amarelo"><LineStyle><color>ff00d4ff</color><width>2</width></LineStyle><PolyStyle><color>0000d4ff</color></PolyStyle></Style>',
+        '<Style id="alert-laranja"><LineStyle><color>ff008cf2</color><width>2</width></LineStyle><PolyStyle><color>00008cf2</color></PolyStyle></Style>',
+        '<Style id="alert-vermelho"><LineStyle><color>ff4343ea</color><width>2</width></LineStyle><PolyStyle><color>004343ea</color></PolyStyle></Style>',
+        placemarks,
+        '</Document></kml>'
+      ].join('\n');
+      const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${safeKmlFilename()}.kml`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function fitVisibleRadarBounds() {
+      const locations = [...radarStates.values()]
+        .filter(state => state.visible && state.location)
+        .map(state => L.latLng(state.location.latitude, state.location.longitude));
+      if (!locations.length) return false;
+      const focusBounds = locations.length === 1
+        ? L.circle(locations[0], { radius: 180_000 }).getBounds()
+        : L.latLngBounds(locations);
+      const compactLayout = window.matchMedia('(max-width: 640px)').matches;
+      map.fitBounds(focusBounds, {
+        paddingTopLeft: compactLayout ? [24, 24] : [390, 48],
+        paddingBottomRight: compactLayout ? [24, 24] : [56, 48],
+        maxZoom: 7
+      });
+      return true;
+    }
+
+    function createRadarCard(state) {
+      const card = document.createElement('section');
+      card.className = 'radar-card';
+      const title = document.createElement('strong');
+      title.textContent = state.label;
+      const fieldLabel = document.createElement('label');
+      fieldLabel.append(document.createTextNode('Campo'));
+      const fieldSelect = document.createElement('select');
+      for (const field of state.fields) fieldSelect.add(new Option(field === 'TH' ? 'TH — refletividade não corrigida' : field === 'DBZH' ? 'DBZH — refletividade corrigida' : field, field));
+      fieldSelect.value = state.selectedField;
+      fieldLabel.append(enhanceSelect(fieldSelect));
+      const elevationLabel = document.createElement('label');
+      elevationLabel.append(document.createTextNode('Elevação'));
+      const elevationSelect = document.createElement('select');
+      state.sweeps.forEach((sweep, index) => {
+        const data = Object.values(sweep.fields)[0];
+        elevationSelect.add(new Option(`${Number.isFinite(sweep.angle) ? sweep.angle.toFixed(1) + '°' : `Corte ${index + 1}`} — ${data.bins} bins`, String(index)));
+      });
+      elevationSelect.value = String(state.selectedElevation);
+      const opacityLabel = document.createElement('label');
+      opacityLabel.className = 'radar-opacity';
+      const opacityCaption = document.createElement('span');
+      const opacityInput = document.createElement('input');
+      opacityInput.type = 'range';
+      opacityInput.min = '0';
+      opacityInput.max = '100';
+      opacityInput.step = '5';
+      opacityInput.value = String(Math.round(state.opacity * 100));
+      const updateOpacity = () => {
+        state.opacity = Number(opacityInput.value) / 100;
+        opacityCaption.textContent = `Opacidade · ${opacityInput.value}%`;
+        state.overlay?.setOpacity(state.opacity);
+      };
+      opacityInput.addEventListener('input', updateOpacity);
+      updateOpacity();
+      opacityLabel.append(opacityCaption, opacityInput);
+      fieldSelect.addEventListener('change', () => {
+        state.selectedField = fieldSelect.value;
+        renderRadarOverlay(state);
+      });
+      elevationSelect.addEventListener('change', () => {
+        state.selectedElevation = Number(elevationSelect.value);
+        renderRadarOverlay(state);
+      });
+      card.append(title, fieldLabel, elevationLabel, opacityLabel);
+      if (state.key === 'manual') {
+        const visibility = document.createElement('label');
+        visibility.className = 'radar-visible';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = state.visible;
+        checkbox.setAttribute('aria-label', `Mostrar ${state.label} no mapa`);
+        checkbox.addEventListener('change', () => {
+          setRadarVisibility(state, checkbox.checked);
+          if (checkbox.checked) fitVisibleRadarBounds();
+        });
+        visibility.append(checkbox, document.createTextNode('Mostrar'));
+        card.append(visibility);
+      }
+      elevationLabel.append(enhanceSelect(elevationSelect));
+      const info = document.createElement('span');
+      info.className = 'foot';
+      info.textContent = state.info;
+      card.append(info);
+      return card;
+    }
+
+    async function renderRadarOverlay(state) {
+      const selected = state.sweeps[state.selectedElevation];
+      const sweep = selected?.fields?.[state.selectedField];
+      const location = state.location;
+      const generation = ++state.overlayGeneration;
+      if (!sweep || !location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
+        removeRadarOverlay(state);
+        return;
+      }
+      try {
+        const raster = await createGeoreferencedRaster(sweep, location, state, generation);
+        if (!raster || generation !== state.overlayGeneration) return;
+        const nextUrl = URL.createObjectURL(raster.blob);
+        const nextOverlay = L.imageOverlay(nextUrl, raster.bounds, {
+          pane: 'radarPane', opacity: state.opacity, interactive: false, className: 'leaflet-radar-overlay'
+        });
+        nextOverlay.once('error', () => {
+          if (state.overlay !== nextOverlay) return;
+          map.removeLayer(nextOverlay);
+          URL.revokeObjectURL(nextUrl);
+          state.overlay = null;
+          state.overlayUrl = null;
+          status.textContent = `Não foi possível exibir ${state.label} no mapa.`;
+        });
+        const previousOverlay = state.overlay;
+        const previousUrl = state.overlayUrl;
+        state.overlay = nextOverlay;
+        state.overlayUrl = nextUrl;
+        state.bounds = raster.bounds;
+        if (previousOverlay) map.removeLayer(previousOverlay);
+        if (previousUrl) URL.revokeObjectURL(previousUrl);
+        if (state.centerMarker) map.removeLayer(state.centerMarker);
+        state.centerMarker = L.circleMarker([location.latitude, location.longitude], {
+          radius: 4, color: '#ffffff', weight: 1, fillColor: state.color, fillOpacity: 1, interactive: false
+        });
+        if (state.visible) {
+          nextOverlay.addTo(map);
+          state.centerMarker.addTo(map);
+        }
+      } catch (error) {
+        if (generation === state.overlayGeneration) status.textContent = `Não foi possível renderizar ${state.label}: ${error.message}`;
+      }
+    }
+
+    async function loadVolume(file, { key, label, visible, color, fileKey = file.name }, shouldCommit = () => true) {
+      status.textContent = `Lendo volume de ${label} e descompactando os dados…`;
       try {
         const isH5 = /\.(h5|hdf5)$/i.test(file.name);
         const volume = isH5 ? await parseOdimH5(file) : await parseRainbowVolume(file);
-        sweeps = volume.parsed;
-        fieldNames = volume.fields;
-        fieldSelect.replaceChildren(...fieldNames.map(name => {
-          const option = document.createElement('option');
-          option.value = name;
-          option.textContent = name === 'TH' ? 'TH — refletividade não corrigida' : name === 'DBZH' ? 'DBZH — refletividade corrigida' : name;
-          return option;
-        }));
-        fieldSelect.disabled = false;
-        fieldSelect.value = fieldNames.includes('TH') ? 'TH' : fieldNames[0];
-        elevationSelect.replaceChildren(...sweeps.map((sweep, i) => {
-          const option = document.createElement('option');
-          option.value = i;
-          const binCount = Object.values(sweep.fields)[0].bins;
-          option.textContent = `${Number.isFinite(sweep.angle) ? sweep.angle.toFixed(1) + '°' : `Corte ${i + 1}`} — ${binCount} bins`;
-          return option;
-        }));
-        elevationSelect.disabled = false;
-        elevationSelect.value = '0';
-        renderSelected();
-        status.textContent = `${sourceLabel ? sourceLabel + ' · ' : ''}${volume.info || file.name} · ${sweeps.length} cortes · alcance até ${Math.round(sweeps[0].fields[fieldSelect.value].startKm + sweeps[0].fields[fieldSelect.value].bins * sweeps[0].fields[fieldSelect.value].stepKm)} km`;
+        if (!shouldCommit()) return;
+        const previous = radarStates.get(key);
+        const selectedField = previous && volume.fields.includes(previous.selectedField)
+          ? previous.selectedField : volume.fields.includes('TH') ? 'TH' : volume.fields[0];
+        const selectedElevation = previous && previous.selectedElevation < volume.parsed.length ? previous.selectedElevation : 0;
+        const state = {
+          key, label, color, visible, fileKey, info: `${volume.info || file.name} · ${volume.parsed.length} cortes`,
+          sweeps: volume.parsed, fields: volume.fields, location: volume.location,
+          selectedField, selectedElevation, overlay: previous?.overlay || null,
+          overlayUrl: previous?.overlayUrl || null, centerMarker: previous?.centerMarker || null,
+          overlayGeneration: previous?.overlayGeneration || 0, bounds: previous?.bounds || null,
+          opacity: previous?.opacity ?? 0.78
+        };
+        radarStates.set(key, state);
+        if (previous) previous.overlayGeneration++;
+        if (!state.location) state.info += ' · coordenadas ausentes';
+        radarDetails.replaceChildren(...[...radarStates.values()].map(createRadarCard));
+        await renderRadarOverlay(state);
+        if (!previous && state.visible) fitVisibleRadarBounds();
+        updateVisibleRadarStatus();
       } catch (error) {
-        sweeps = [];
-        fieldNames = [];
-        fieldSelect.disabled = true;
-        elevationSelect.disabled = true;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        status.textContent = `Não foi possível abrir o volume: ${error.message}`;
+        status.textContent = `Não foi possível abrir ${label}: ${error.message}`;
       }
     }
 
-    fileInput.addEventListener('change', async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      autoMode = false;
-      remoteSelect.value = 'manual';
-      await loadVolume(file, 'Arquivo local');
-    });
-
     function remoteId(file) { return `${file.source}|${file.name}`; }
 
-    async function loadRemoteFile(file) {
+    async function loadRemoteFile(file, shouldCommit = () => true) {
+      const config = sourceConfigs[file.source];
+      if (!config) return;
+      if (!shouldCommit()) return;
       const key = `${remoteId(file)}|${file.modifiedAt}|${file.size}`;
-      if (key === currentRemoteKey) return;
+      if (radarStates.get(file.source)?.fileKey === key) return;
       const response = await fetch(`/api/radars/file/${encodeURIComponent(file.source)}/${encodeURIComponent(file.name)}`, { cache: 'no-store' });
       if (!response.ok) throw new Error(`Falha ao abrir ${file.name} (HTTP ${response.status}).`);
       const blob = await response.blob();
-      const label = file.source === 'chapeco' ? 'Chapecó baixado automaticamente' : 'POA baixado automaticamente';
-      await loadVolume(new File([blob], file.name), label);
-      currentRemoteKey = key;
+      if (!shouldCommit()) return;
+      await loadVolume(new File([blob], file.name), {
+        key: file.source, label: config.label, visible: config.checkbox.checked, color: config.color, fileKey: key
+      }, shouldCommit);
+    }
+
+    function stopRadarLoop(source) {
+      const config = sourceConfigs[source];
+      if (!config) return;
+      config.looping = false;
+      config.loopGeneration++;
+      if (config.loopTimer) clearTimeout(config.loopTimer);
+      config.loopTimer = null;
+      const state = radarStates.get(source);
+      if (state) state.overlayGeneration++;
+      config.loopButton.textContent = '▶ Loop · 1 s';
+      config.loopButton.setAttribute('aria-pressed', 'false');
+    }
+
+    async function showNextLoopFrame(source, generation) {
+      const config = sourceConfigs[source];
+      if (!config?.looping || generation !== config.loopGeneration) return;
+      const file = config.loopFiles[config.loopIndex];
+      if (!file) { stopRadarLoop(source); return; }
+      config.select.value = remoteId(file);
+      syncCustomSelect(config.select);
+      const isCurrent = () => config.looping && generation === config.loopGeneration;
+      try { await loadRemoteFile(file, isCurrent); }
+      catch (error) {
+        if (isCurrent()) status.textContent = `Loop de ${config.label}: ${error.message}`;
+      }
+      if (!isCurrent()) return;
+      config.loopIndex = (config.loopIndex + 1) % config.loopFiles.length;
+      config.loopTimer = setTimeout(() => { void showNextLoopFrame(source, generation); }, 1000);
+    }
+
+    async function startRadarLoop(source) {
+      const config = sourceConfigs[source];
+      if (!config) return;
+      const files = [...remoteFilesById.values()]
+        .filter(file => file.source === source)
+        .sort((a, b) => Date.parse(a.modifiedAt) - Date.parse(b.modifiedAt));
+      if (files.length < 2) {
+        status.textContent = files.length
+          ? `O loop de ${config.label} precisa de pelo menos dois volumes salvos.`
+          : `Nenhum volume salvo de ${config.label} para reproduzir.`;
+        return;
+      }
+      config.looping = true;
+      const generation = ++config.loopGeneration;
+      config.loopFiles = files;
+      const currentIndex = files.findIndex(file => remoteId(file) === config.select.value);
+      config.loopIndex = currentIndex >= 0 ? currentIndex : 0;
+      config.loopButton.textContent = 'Ⅱ Pausar';
+      config.loopButton.setAttribute('aria-pressed', 'true');
+      await showNextLoopFrame(source, generation);
     }
 
     async function refreshRemoteFiles() {
@@ -410,68 +1964,88 @@
         if (!response.ok) throw new Error(`API de radares indisponível (HTTP ${response.status}).`);
         const snapshot = await response.json();
         const files = snapshot.files || [];
+        updateRadarNotifications(files);
         remoteFilesById = new Map(files.map(file => [remoteId(file), file]));
-
-        const options = [
-          new Option('Chapecó — mais recente (automático)', 'auto:chapeco'),
-          new Option('POA — mais recente (automático)', 'auto:poa'),
-          new Option('Arquivo local selecionado', 'manual'),
-          ...files.map(file => {
-          const time = new Date(file.modifiedAt).toLocaleString('pt-BR');
-          const radar = file.source === 'chapeco' ? 'Chapecó' : 'POA';
-          return new Option(`${radar} · ${time} · ${file.name}`, remoteId(file));
-          })
-        ];
-        const previousValue = remoteSelect.value;
-        remoteSelect.replaceChildren(...options);
-        if (!autoMode && previousValue === 'manual') remoteSelect.value = 'manual';
-        else if (!autoMode && remoteFilesById.has(previousValue)) remoteSelect.value = previousValue;
-        else if (!autoMode && previousValue === 'auto:poa') remoteSelect.value = 'auto:poa';
-        else remoteSelect.value = `auto:${autoSource}`;
-
-        const automaticFile = files.find(file => file.source === autoSource);
-        if (autoMode && automaticFile) await loadRemoteFile(automaticFile);
+        for (const [source, config] of Object.entries(sourceConfigs)) {
+          const previousValue = config.select.value || `auto:${source}`;
+          const sourceFiles = files.filter(file => file.source === source);
+          const options = [new Option(`${config.label} — mais recente (automático)`, `auto:${source}`), ...sourceFiles.map(file => {
+            const time = new Date(file.modifiedAt).toLocaleString('pt-BR');
+            return new Option(`${time} · ${file.name}`, remoteId(file));
+          })];
+          config.select.replaceChildren(...options);
+          config.select.value = previousValue.startsWith('auto:') || !remoteFilesById.has(previousValue) ? `auto:${source}` : previousValue;
+          syncCustomSelect(config.select);
+          const selectedFile = config.select.value.startsWith('auto:') ? sourceFiles[0] : remoteFilesById.get(config.select.value);
+          if (config.checkbox.checked && selectedFile) {
+            try { await loadRemoteFile(selectedFile); }
+            catch (error) { status.textContent = `Não foi possível abrir ${config.label}: ${error.message}`; }
+          }
+        }
         const sourceStatus = Object.entries(snapshot.status || {}).map(([source, state]) => {
-          const label = source === 'chapeco' ? 'Chapecó' : 'POA';
+          const label = sourceConfigs[source]?.label || source;
           const detail = state.error ? `erro: ${state.error}` : state.lastSuccess ? `atualizado ${new Date(state.lastSuccess).toLocaleTimeString('pt-BR')}` : 'aguardando primeiro download';
           return `${label}: ${detail}`;
         }).join(' · ');
         ingestStatus.textContent = sourceStatus;
-        if (!automaticFile && autoMode) status.textContent = `Nenhum volume de ${autoSource === 'chapeco' ? 'Chapecó' : 'POA'} baixado ainda.`;
-        else if (!sweeps.length) status.textContent = 'Aguardando volume para abrir automaticamente.';
+        if (![...radarStates.values()].some(state => state.visible)) updateVisibleRadarStatus();
       } catch (error) {
         ingestStatus.textContent = `Não foi possível buscar os radares: ${error.message}`;
       } finally { refreshBusy = false; }
     }
 
-    remoteSelect.addEventListener('change', async () => {
-      if (remoteSelect.value.startsWith('auto:')) {
-        autoMode = true;
-        autoSource = remoteSelect.value.slice('auto:'.length);
-        currentRemoteKey = null;
-        await refreshRemoteFiles();
-        return;
-      }
-      if (remoteSelect.value === 'manual') return;
-      autoMode = false;
-      const file = remoteFilesById.get(remoteSelect.value);
-      if (file) {
-        try { await loadRemoteFile(file); }
-        catch (error) { status.textContent = `Não foi possível abrir o volume baixado: ${error.message}`; }
-      }
+    for (const [source, config] of Object.entries(sourceConfigs)) {
+      config.checkbox.addEventListener('change', () => {
+        if (!config.checkbox.checked) stopRadarLoop(source);
+        const state = radarStates.get(source);
+        if (state) setRadarVisibility(state, config.checkbox.checked);
+        if (config.checkbox.checked) {
+          if (state?.bounds) fitVisibleRadarBounds();
+          void refreshRemoteFiles();
+        }
+        else updateVisibleRadarStatus();
+      });
+      config.select.addEventListener('change', () => {
+        stopRadarLoop(source);
+        if (config.select.value.startsWith('auto:')) { void refreshRemoteFiles(); return; }
+        const file = remoteFilesById.get(config.select.value);
+        if (file) void loadRemoteFile(file).catch(error => { status.textContent = `Não foi possível abrir ${config.label}: ${error.message}`; });
+      });
+      config.loopButton.addEventListener('click', () => {
+        if (config.looping) stopRadarLoop(source);
+        else void startRadarLoop(source);
+      });
+    }
+
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      await loadVolume(file, { key: 'manual', label: 'Arquivo local', visible: true, color: '#d5a126' });
     });
+
+    exportKmlButton.addEventListener('click', () => {
+      try { downloadKml(); }
+      catch (error) { status.textContent = `Não foi possível gerar o KML: ${error.message}`; }
+    });
+    alertGenerateButton.addEventListener('click', generateKmlAlert);
+    alertCopyButton.addEventListener('click', () => { void copyAlertMessage(); });
+    alertDialogClose.addEventListener('click', () => alertDialog.close());
+    alertDialog.addEventListener('click', event => { if (event.target === alertDialog) alertDialog.close(); });
+    alertDialog.addEventListener('close', () => { activeAlertLayer = null; });
+    clearKmlButton.addEventListener('click', async () => {
+      const layers = editableAreas.getLayers();
+      clearKmlButton.disabled = true;
+      for (const layer of layers) {
+        try { await deleteKmlArea(layer); }
+        catch (error) { showKmlPersistenceError(error); }
+      }
+      renderKmlAreaList();
+    });
+    renderKmlAreaList();
+    void loadSavedKmlAreas();
 
     void refreshRemoteFiles();
     setInterval(() => { void refreshRemoteFiles(); }, 30_000);
-
-    function renderSelected() {
-      const selected = sweeps[Number(elevationSelect.value)];
-      const field = selected?.fields?.[fieldSelect.value];
-      if (field) render(field);
-    }
-
-    elevationSelect.addEventListener('change', renderSelected);
-    fieldSelect.addEventListener('change', renderSelected);
   </script>
 </body>
 </html>
