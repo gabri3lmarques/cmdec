@@ -26,11 +26,17 @@ const poaPrefix = process.env.POA_ODIM_PREFIX || 'radar/palegre/odim/';
 const pollMs = Math.max(10, Number(process.env.RADAR_POLL_SECONDS) || 30) * 1000;
 const keepFiles = Math.max(1, Number(process.env.RADAR_KEEP_FILES) || 10);
 const sourceDirs = { chapeco: path.join(dataRoot, 'chapeco'), poa: path.join(dataRoot, 'poa') };
+const googleClientEmail = process.env.GOOGLE_CLIENT_EMAIL || '';
+const googlePrivateKey = process.env.GOOGLE_PRIVATE_KEY || '';
 const status = {
   chapeco: { enabled: Boolean(ftpPassword), lastChecked: null, lastSuccess: null, latestRemote: null, error: ftpPassword ? null : 'Configure FTP_PASS no arquivo .env.' },
-  poa: { enabled: Boolean(process.env.GOOGLE_CREDENTIALS_JSON || process.env.GOOGLE_CREDENTIALS_JSON_B64 || process.env.GOOGLE_APPLICATION_CREDENTIALS), lastChecked: null, lastSuccess: null, latestRemote: null, error: null }
+  poa: { enabled: Boolean(process.env.GOOGLE_CREDENTIALS_JSON || process.env.GOOGLE_CREDENTIALS_JSON_B64 || process.env.GOOGLE_APPLICATION_CREDENTIALS || (googleClientEmail && googlePrivateKey)), lastChecked: null, lastSuccess: null, latestRemote: null, error: null }
 };
-if (!status.poa.enabled) status.poa.error = 'Configure GOOGLE_APPLICATION_CREDENTIALS ou GOOGLE_CREDENTIALS_JSON_B64 no arquivo .env.';
+if (!status.poa.enabled) {
+  status.poa.error = googleClientEmail || googlePrivateKey
+    ? 'Configure GOOGLE_CLIENT_EMAIL e GOOGLE_PRIVATE_KEY juntos.'
+    : 'Configure GOOGLE_CREDENTIALS_JSON_B64 ou GOOGLE_CLIENT_EMAIL e GOOGLE_PRIVATE_KEY.';
+}
 
 let stopped = false;
 let tokenCache = null;
@@ -273,11 +279,19 @@ async function pollChapeco() {
 async function getServiceAccount() {
   const raw = process.env.GOOGLE_CREDENTIALS_JSON || (process.env.GOOGLE_CREDENTIALS_JSON_B64 ? Buffer.from(process.env.GOOGLE_CREDENTIALS_JSON_B64, 'base64').toString('utf8') : null);
   if (raw) return JSON.parse(raw);
+  if (googleClientEmail && googlePrivateKey) {
+    return {
+      client_email: googleClientEmail,
+      private_key: googlePrivateKey.replace(/\\n/g, '\n'),
+      token_uri: process.env.GOOGLE_TOKEN_URI || 'https://oauth2.googleapis.com/token',
+      project_id: process.env.GOOGLE_PROJECT_ID || undefined
+    };
+  }
   const file = process.env.GOOGLE_APPLICATION_CREDENTIALS;
   if (file) {
     return JSON.parse(await readFile(path.resolve(projectRoot, file), 'utf8'));
   }
-  throw new Error('Credencial GCS ausente. Configure GOOGLE_APPLICATION_CREDENTIALS ou GOOGLE_CREDENTIALS_JSON_B64.');
+  throw new Error('Credencial GCS ausente. Configure GOOGLE_CREDENTIALS_JSON_B64 ou GOOGLE_CLIENT_EMAIL e GOOGLE_PRIVATE_KEY.');
 }
 
 function base64url(value) { return Buffer.from(value).toString('base64url'); }

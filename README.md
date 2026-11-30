@@ -11,7 +11,7 @@ npm install
 Copy-Item .env.example .env
 ```
 
-Preencha `.env` com a senha FTP e uma credencial de serviço do Google Cloud com permissão de leitura no bucket. A credencial pode ser indicada por `GOOGLE_APPLICATION_CREDENTIALS` ou por `GOOGLE_CREDENTIALS_JSON_B64`. Não coloque credenciais no navegador nem as versione no repositório.
+Preencha `.env` com a senha FTP e uma credencial de serviço do Google Cloud com permissão de leitura no bucket. Para o GCS, configure `GOOGLE_CLIENT_EMAIL` e `GOOGLE_PRIVATE_KEY`; a chave privada pode ser fornecida com `\n` no lugar das quebras de linha. Como alternativas, use `GOOGLE_CREDENTIALS_JSON_B64` ou `GOOGLE_APPLICATION_CREDENTIALS` apontando para um arquivo local. Não coloque credenciais no navegador nem as versione no repositório.
 
 ```powershell
 npm start
