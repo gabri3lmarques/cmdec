@@ -21,6 +21,8 @@
     h1 { margin: 0; color: #f6f8fb; font-size: 1.03rem; font-weight: 650; letter-spacing: -.02em; }
     .icon-link { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid rgba(255,255,255,.1); border-radius: 10px; color: #bac8d5; text-decoration: none; transition: .18s ease; }
     .icon-link:hover { border-color: rgba(114,214,229,.5); color: #fff; background: rgba(255,255,255,.07); }
+    .logout-button { padding: 7px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: transparent; color: #bac8d5; font: inherit; font-size: .72rem; cursor: pointer; }
+    .logout-button:hover { border-color: rgba(114,214,229,.5); background: rgba(255,255,255,.07); color: #fff; }
     .panel-scroll { min-height: 0; flex: 1; overflow: auto; padding: 17px 18px 22px; scrollbar-color: #455464 transparent; scrollbar-width: thin; }
     .intro { margin: 0 0 18px; color: #a5b2bf; font-size: .82rem; line-height: 1.55; }
     .section-heading { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 10px; color: #f1f4f7; font-size: .82rem; font-weight: 650; letter-spacing: .01em; }
@@ -318,6 +320,8 @@
     h1 { font-size: 1rem; font-weight: 600; letter-spacing: -.015em; }
     .icon-link { border: 0; border-radius: 50%; color: #6e6e73; }
     .icon-link:hover { border: 0; background: #e5e5ea; color: #007aff; }
+    .logout-button { border: 0; color: #6e6e73; }
+    .logout-button:hover { border: 0; background: #e5e5ea; color: #007aff; }
     .section-heading { color: #1d1d1f; font-size: .83rem; font-weight: 600; }
     .section-kicker { color: #8a8a8e; font-size: .61rem; letter-spacing: .09em; }
     .intro, .kml-hint, .file-box p { color: #6e6e73; }
@@ -447,6 +451,7 @@
       <div class="brand-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.3" opacity=".7"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.1" opacity=".7"/><path d="M12 12 18.8 6.3M12 12v-8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>
       <div class="brand-copy"><p class="eyebrow">Monitoramento meteorológico</p><h1>Radar em tempo real</h1></div>
       <a class="icon-link" href="/wiki" aria-label="Abrir documentação técnica" title="Documentação técnica"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M9.7 9a2.4 2.4 0 1 1 4.2 1.6c-1.1 1-1.9 1.4-1.9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg></a>
+      <button id="logout-button" class="logout-button" type="button">Sair</button>
     </header>
     <div class="panel-scroll">
       <p class="intro">Acompanhe os campos de refletividade sobre o mapa e ajuste cada estação de forma independente.</p>
@@ -505,8 +510,16 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
   <script>
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await nativeFetch(...args);
+      const requestUrl = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
+      if (response.status === 401 && !requestUrl.includes('/api/auth/')) location.replace('/login');
+      return response;
+    };
     const fileInput = document.querySelector('#file');
     const status = document.querySelector('#status');
+    const logoutButton = document.querySelector('#logout-button');
     const ingestStatus = document.querySelector('#ingest-status');
     const notificationToggle = document.querySelector('#notification-toggle');
     const notificationBadge = document.querySelector('#notification-badge');
@@ -2026,6 +2039,11 @@
     exportKmlButton.addEventListener('click', () => {
       try { downloadKml(); }
       catch (error) { status.textContent = `Não foi possível gerar o KML: ${error.message}`; }
+    });
+    logoutButton.addEventListener('click', async () => {
+      logoutButton.disabled = true;
+      try { await fetch('/api/auth/logout', { method: 'POST' }); }
+      finally { location.replace('/login'); }
     });
     alertGenerateButton.addEventListener('click', generateKmlAlert);
     alertCopyButton.addEventListener('click', () => { void copyAlertMessage(); });

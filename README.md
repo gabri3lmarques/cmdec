@@ -19,6 +19,8 @@ npm start
 
 Abra `http://localhost:3000`. O servidor consulta cada fonte a cada 30 segundos por padrão, baixa o dBZ mais recente de Chapecó e os 10 ODIM mais recentes de POA. A tela acompanha os dois radares por padrão; use as caixas de seleção para ocultar ou exibir cada um e os seletores ao lado para escolher o volume automático mais recente ou um arquivo anterior. Campo, elevação e opacidade são configurados separadamente em cada radar. O botão **Loop · 1 s** percorre os volumes salvos daquele radar; **Pausar** mantém o volume atual. Use a ferramenta de polígono no canto superior direito. Ao passar o mouse sobre uma área, os botões contextuais permitem excluí-la, editar seus vértices ou criar um alerta. O alerta gera uma mensagem copiável e seus dados são incluídos no KML exportado. Também é possível abrir um arquivo local para acrescentá-lo ao mapa.
 
+O acesso à plataforma é protegido por login. Configure `AUTH_USERNAME` e `AUTH_PASSWORD` no `.env` local e no painel do deploy. A sessão expira após 8 horas; use **Sair** para encerrá-la. Em produção, publique a aplicação por HTTPS.
+
 Os arquivos ficam em `data/radars/chapeco` e `data/radars/poa` por padrão. Configure `RADAR_DATA_DIR` para apontar para armazenamento persistente no ambiente de hospedagem. As variáveis de intervalo, retenção, bucket e prefixo estão documentadas em `.env.example`.
 
 ## MariaDB
@@ -39,6 +41,7 @@ O módulo [database.mjs](database.mjs) também exporta `getDatabasePool()` para 
 
 - `GET /api/radars`: estado das coletas e lista de arquivos armazenados.
 - `GET /api/radars/file/{chapeco|poa}/{nome}`: serve um volume baixado.
+- `POST /api/auth/login`, `GET /api/auth/session` e `POST /api/auth/logout`: autenticação da plataforma.
 - `GET /api/areas`: lista as áreas KML salvas.
 - `POST /api/areas`: cria uma área KML.
 - `PUT /api/areas/{id}`: atualiza nome, geometria e alerta.

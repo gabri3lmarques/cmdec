@@ -3,6 +3,17 @@ import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import {
+  checkLoginRateLimit,
+  clearLoginAttempts,
+  clearSessionCookie,
+  hasValidSession,
+  isAuthConfigured,
+  loginRateLimitSeconds,
+  requiresHttps,
+  setSessionCookie,
+  verifyLogin
+} from './auth.mjs';
 import { getRadarSnapshot, resolveRadarFile, startRadarIngestion } from './radar-ingest.mjs';
 import { KmlAreaError, createKmlArea, deleteKmlArea, listKmlAreas, updateKmlArea } from './kml-areas.mjs';
 
@@ -97,6 +108,65 @@ function sendKmlAreaError(response, error) {
 const server = createServer((request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const pathname = url.pathname;
+
+  if (pathname === '/api/auth/session' && request.method === 'GET') {
+    sendJson(response, 200, { configured: isAuthConfigured(), authenticated: hasValidSession(request) });
+    return;
+  }
+
+  if (pathname === '/api/auth/login' && request.method === 'POST') {
+    if (!isAuthConfigured()) {
+      sendJson(response, 503, { error: 'Login não configurado. Defina AUTH_USERNAME e AUTH_PASSWORD no ambiente do servidor.' });
+      return;
+    }
+    if (requiresHttps(request)) {
+      sendJson(response, 400, { error: 'O login de produção requer uma conexão HTTPS.' });
+      return;
+    }
+    if (!checkLoginRateLimit(request)) {
+      response.setHeader('Retry-After', String(loginRateLimitSeconds()));
+      sendJson(response, 429, { error: 'Muitas tentativas. Aguarde 15 minutos e tente novamente.' });
+      return;
+    }
+    void readJsonBody(request).then(credentials => {
+      if (typeof credentials?.username !== 'string' || typeof credentials?.password !== 'string'
+        || !verifyLogin(credentials.username, credentials.password)) {
+        sendJson(response, 401, { error: 'Usuário ou senha incorretos.' });
+        return;
+      }
+      clearLoginAttempts(request);
+      setSessionCookie(response, request);
+      sendJson(response, 200, { authenticated: true });
+    }).catch(error => sendJson(response, error.statusCode || 400, { error: error.message }));
+    return;
+  }
+
+  if (pathname === '/api/auth/logout' && request.method === 'POST') {
+    clearSessionCookie(response, request);
+    sendJson(response, 200, { authenticated: false });
+    return;
+  }
+
+  if ((pathname === '/login' || pathname === '/login.html') && (request.method === 'GET' || request.method === 'HEAD')) {
+    if (hasValidSession(request)) {
+      response.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
+      response.end();
+      return;
+    }
+    return void sendFile(response, path.join(projectRoot, 'login.html'));
+  }
+
+  if (!hasValidSession(request)) {
+    if (pathname.startsWith('/api/')) {
+      sendJson(response, 401, { error: 'Sessão expirada. Entre novamente.' });
+    } else if (request.method === 'GET' || request.method === 'HEAD') {
+      response.writeHead(302, { Location: '/login', 'Cache-Control': 'no-store' });
+      response.end();
+    } else {
+      sendJson(response, 401, { error: 'Entre para acessar a plataforma.' });
+    }
+    return;
+  }
 
   if (pathname === '/api/radars' && request.method === 'GET') {
     void getRadarSnapshot().then(snapshot => {
