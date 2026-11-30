@@ -1,5 +1,6 @@
 # Dependências instaladas localmente
 node_modules/
+/data/
 
 # Arquivos locais e temporários
 .env

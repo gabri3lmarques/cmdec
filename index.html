@@ -32,10 +32,12 @@
     <p>Imagem básica de refletividade em arquivos Rainbow 5 (.vol) e ODIM HDF5 (.h5). <a href="/wiki">Abrir wiki técnica do projeto</a>.</p>
     <div class="controls">
       <label>Arquivo de radar <input id="file" type="file" accept=".vol,.h5,.hdf5,application/octet-stream"></label>
+      <label>Radar e volume <select id="remote-file"><option value="auto:chapeco">Chapecó — mais recente (automático)</option><option value="auto:poa">POA — mais recente (automático)</option><option value="manual">Arquivo local selecionado</option></select></label>
       <label>Campo <select id="field" disabled><option>Selecione um arquivo</option></select></label>
       <label>Elevação <select id="elevation" disabled><option>Selecione um arquivo</option></select></label>
     </div>
-    <div id="status" class="status" role="status">Escolha um arquivo .vol ou .h5 para começar.</div>
+    <div id="status" class="status" role="status">Buscando os volumes recentes dos radares…</div>
+    <div id="ingest-status" class="status" role="status" aria-live="polite"></div>
     <section class="panel">
       <canvas id="radar" width="800" height="800" aria-label="Imagem de refletividade do radar"></canvas>
       <div class="legend">
@@ -48,13 +50,20 @@
   </main>
   <script>
     const fileInput = document.querySelector('#file');
+    const remoteSelect = document.querySelector('#remote-file');
     const fieldSelect = document.querySelector('#field');
     const elevationSelect = document.querySelector('#elevation');
     const status = document.querySelector('#status');
+    const ingestStatus = document.querySelector('#ingest-status');
     const canvas = document.querySelector('#radar');
     const ctx = canvas.getContext('2d');
     let sweeps = [];
     let fieldNames = [];
+    let autoMode = true;
+    let autoSource = 'chapeco';
+    let currentRemoteKey = null;
+    let remoteFilesById = new Map();
+    let refreshBusy = false;
 
     const palette = [
       [-10, [38, 55, 70]], [0, [38, 75, 145]], [10, [24, 105, 210]],
@@ -335,9 +344,7 @@
       ctx.restore();
     }
 
-    fileInput.addEventListener('change', async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
+    async function loadVolume(file, sourceLabel = null) {
       status.textContent = 'Lendo volume e descompactando os dados…';
       elevationSelect.disabled = true;
       try {
@@ -363,7 +370,7 @@
         elevationSelect.disabled = false;
         elevationSelect.value = '0';
         renderSelected();
-        status.textContent = `${volume.info || file.name} · ${sweeps.length} cortes · alcance até ${Math.round(sweeps[0].fields[fieldSelect.value].startKm + sweeps[0].fields[fieldSelect.value].bins * sweeps[0].fields[fieldSelect.value].stepKm)} km`;
+        status.textContent = `${sourceLabel ? sourceLabel + ' · ' : ''}${volume.info || file.name} · ${sweeps.length} cortes · alcance até ${Math.round(sweeps[0].fields[fieldSelect.value].startKm + sweeps[0].fields[fieldSelect.value].bins * sweeps[0].fields[fieldSelect.value].stepKm)} km`;
       } catch (error) {
         sweeps = [];
         fieldNames = [];
@@ -372,7 +379,90 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         status.textContent = `Não foi possível abrir o volume: ${error.message}`;
       }
+    }
+
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      autoMode = false;
+      remoteSelect.value = 'manual';
+      await loadVolume(file, 'Arquivo local');
     });
+
+    function remoteId(file) { return `${file.source}|${file.name}`; }
+
+    async function loadRemoteFile(file) {
+      const key = `${remoteId(file)}|${file.modifiedAt}|${file.size}`;
+      if (key === currentRemoteKey) return;
+      const response = await fetch(`/api/radars/file/${encodeURIComponent(file.source)}/${encodeURIComponent(file.name)}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Falha ao abrir ${file.name} (HTTP ${response.status}).`);
+      const blob = await response.blob();
+      const label = file.source === 'chapeco' ? 'Chapecó baixado automaticamente' : 'POA baixado automaticamente';
+      await loadVolume(new File([blob], file.name), label);
+      currentRemoteKey = key;
+    }
+
+    async function refreshRemoteFiles() {
+      if (refreshBusy) return;
+      refreshBusy = true;
+      try {
+        const response = await fetch('/api/radars', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`API de radares indisponível (HTTP ${response.status}).`);
+        const snapshot = await response.json();
+        const files = snapshot.files || [];
+        remoteFilesById = new Map(files.map(file => [remoteId(file), file]));
+
+        const options = [
+          new Option('Chapecó — mais recente (automático)', 'auto:chapeco'),
+          new Option('POA — mais recente (automático)', 'auto:poa'),
+          new Option('Arquivo local selecionado', 'manual'),
+          ...files.map(file => {
+          const time = new Date(file.modifiedAt).toLocaleString('pt-BR');
+          const radar = file.source === 'chapeco' ? 'Chapecó' : 'POA';
+          return new Option(`${radar} · ${time} · ${file.name}`, remoteId(file));
+          })
+        ];
+        const previousValue = remoteSelect.value;
+        remoteSelect.replaceChildren(...options);
+        if (!autoMode && previousValue === 'manual') remoteSelect.value = 'manual';
+        else if (!autoMode && remoteFilesById.has(previousValue)) remoteSelect.value = previousValue;
+        else if (!autoMode && previousValue === 'auto:poa') remoteSelect.value = 'auto:poa';
+        else remoteSelect.value = `auto:${autoSource}`;
+
+        const automaticFile = files.find(file => file.source === autoSource);
+        if (autoMode && automaticFile) await loadRemoteFile(automaticFile);
+        const sourceStatus = Object.entries(snapshot.status || {}).map(([source, state]) => {
+          const label = source === 'chapeco' ? 'Chapecó' : 'POA';
+          const detail = state.error ? `erro: ${state.error}` : state.lastSuccess ? `atualizado ${new Date(state.lastSuccess).toLocaleTimeString('pt-BR')}` : 'aguardando primeiro download';
+          return `${label}: ${detail}`;
+        }).join(' · ');
+        ingestStatus.textContent = sourceStatus;
+        if (!automaticFile && autoMode) status.textContent = `Nenhum volume de ${autoSource === 'chapeco' ? 'Chapecó' : 'POA'} baixado ainda.`;
+        else if (!sweeps.length) status.textContent = 'Aguardando volume para abrir automaticamente.';
+      } catch (error) {
+        ingestStatus.textContent = `Não foi possível buscar os radares: ${error.message}`;
+      } finally { refreshBusy = false; }
+    }
+
+    remoteSelect.addEventListener('change', async () => {
+      if (remoteSelect.value.startsWith('auto:')) {
+        autoMode = true;
+        autoSource = remoteSelect.value.slice('auto:'.length);
+        currentRemoteKey = null;
+        await refreshRemoteFiles();
+        return;
+      }
+      if (remoteSelect.value === 'manual') return;
+      autoMode = false;
+      const file = remoteFilesById.get(remoteSelect.value);
+      if (file) {
+        try { await loadRemoteFile(file); }
+        catch (error) { status.textContent = `Não foi possível abrir o volume baixado: ${error.message}`; }
+      }
+    });
+
+    void refreshRemoteFiles();
+    setInterval(() => { void refreshRemoteFiles(); }, 30_000);
 
     function renderSelected() {
       const selected = sweeps[Number(elevationSelect.value)];

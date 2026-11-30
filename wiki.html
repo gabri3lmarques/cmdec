@@ -145,7 +145,7 @@
           </ul>
         </nav>
       </div>
-      <div class="side-note">A aplicação não recebe os arquivos de radar por uma API: o navegador os lê localmente. O Node serve a página e a biblioteca HDF5.</div>
+      <div class="side-note">O servidor consulta o FTP de Chapecó e o GCS de POA, mantém os volumes recentes e os serve ao visualizador. Arquivos locais também podem ser abertos manualmente.</div>
     </aside>
 
     <main>
@@ -177,10 +177,10 @@
           <p>Requisito: Node.js moderno. Node 18 ou superior é uma base recomendada para compatibilidade com WebAssembly e BigInt. Não há código Python neste projeto.</p>
           <pre><code>npm install
 npm start</code></pre>
-          <p>Abra <a href="http://localhost:3000">http://localhost:3000</a>, selecione um arquivo e escolha o campo e a elevação. Localmente, o servidor usa a porta 3000; em produção, usa a porta definida por <code>PORT</code> quando disponível.</p>
+          <p>Abra <a href="http://localhost:3000">http://localhost:3000</a>. O seletor Radar e volume acompanha Chapecó ou POA automaticamente e também permite escolher arquivos anteriores; ainda é possível abrir um arquivo local. Depois, escolha o campo e a elevação. Localmente, o servidor usa a porta 3000; em produção, usa a porta definida por <code>PORT</code> quando disponível.</p>
           <div class="callout"><strong>Por que iniciar o servidor?</strong> O import ESM de h5wasm precisa ser servido por HTTP no mesmo host. Abrir <code>index.html</code> diretamente como <code>file://</code> funciona para o caminho Rainbow, mas o caminho HDF5 precisa do servidor local.</div>
           <h3>Dependência principal</h3>
-          <p><code>h5wasm@0.10.3</code> é uma biblioteca JavaScript/WebAssembly que lê a estrutura HDF5 no cliente. O lockfile fixa a versão resolvida. Não há banco de dados, API de upload ou serviço de processamento no servidor.</p>
+          <p><code>h5wasm@0.10.3</code> é uma biblioteca JavaScript/WebAssembly que lê a estrutura HDF5 no cliente. O lockfile fixa a versão resolvida. O servidor também consulta as fontes FTP e GCS em intervalos regulares, salva os volumes localmente e expõe os arquivos disponíveis por uma API somente de leitura.</p>
         </section>
 
         <section id="arquitetura" data-search="arquitetura componentes index server npm dependencias">
@@ -190,7 +190,7 @@ npm start</code></pre>
             <thead><tr><th>Parte</th><th>Responsabilidade</th></tr></thead>
             <tbody>
               <tr><td><a href="index.html"><code>index.html</code></a></td><td>Interface, leitura dos dois formatos, calibração, escolha de varredura, renderização e mensagens de erro.</td></tr>
-              <tr><td><code>server.mjs</code></td><td>Servidor HTTP pequeno em Node. Entrega a página e apenas os arquivos de distribuição de h5wasm que ela importa.</td></tr>
+              <tr><td><code>server.mjs</code></td><td>Servidor HTTP em Node que entrega a página, os arquivos de h5wasm e os endpoints de estado e leitura dos volumes armazenados.</td></tr>
               <tr><td><code>package.json</code></td><td>Define o comando <code>npm start</code> e a dependência h5wasm.</td></tr>
               <tr><td><code>package-lock.json</code></td><td>Registra a árvore e as versões resolvidas das dependências npm.</td></tr>
               <tr><td><code>node_modules/</code></td><td>Dependências instaladas localmente; é gerado por <code>npm install</code>, não deve ser editado manualmente.</td></tr>
