@@ -21,6 +21,18 @@ Abra `http://localhost:3000`. O servidor consulta cada fonte a cada 30 segundos 
 
 Os arquivos ficam em `data/radars/chapeco` e `data/radars/poa` por padrão. Configure `RADAR_DATA_DIR` para apontar para armazenamento persistente no ambiente de hospedagem. As variáveis de intervalo, retenção, bucket e prefixo estão documentadas em `.env.example`.
 
+## MariaDB
+
+Configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` no `.env` local ou no painel de variáveis do deploy. O host/porta padrão deste ambiente é `srv806.hstgr.io:3306`; preencha o nome do banco, usuário e senha com os valores fornecidos pelo provedor. Não versione nem envie os segredos no chat.
+
+Teste a conexão com uma consulta somente de leitura (`SELECT 1`):
+
+```powershell
+npm run db:check
+```
+
+O módulo [database.mjs](database.mjs) também exporta `getDatabasePool()` para as futuras rotinas de leitura e gravação da aplicação.
+
 ## API local
 
 - `GET /api/radars`: estado das coletas e lista de arquivos armazenados.

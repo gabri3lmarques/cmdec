@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "db:check": "node check-database.mjs"
   },
   "dependencies": {
-    "h5wasm": "0.10.3"
+    "h5wasm": "0.10.3",
+    "mariadb": "^3.5.5"
   }
 }
