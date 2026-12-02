@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
@@ -19,15 +19,22 @@ import { KmlAreaError, createKmlArea, deleteKmlArea, listKmlAreas, updateKmlArea
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.join(projectRoot, 'node_modules', 'h5wasm', 'dist');
+const buildRoot = path.join(projectRoot, 'dist');
+const builtIndexPath = path.join(buildRoot, 'index.html');
 const pageRoutes = new Map([
-  ['/', 'index.html'],
-  ['/index.html', 'index.html'],
   ['/wiki', 'wiki.html'],
   ['/wiki.html', 'wiki.html']
 ]);
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
   '.vol': 'application/octet-stream',
   '.h5': 'application/x-hdf5',
   '.hdf5': 'application/x-hdf5',
@@ -46,6 +53,33 @@ function sendFile(response, filePath) {
     response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     response.end('Not found');
   });
+}
+
+async function sendAppIndex(response) {
+  try {
+    await access(builtIndexPath);
+    return sendFile(response, builtIndexPath);
+  } catch {
+    response.writeHead(503, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    response.end('Frontend ainda nÃ£o compilado. Execute npm run build.');
+  }
+}
+
+function sendBuiltAsset(response, pathname) {
+  let relativePath;
+  try { relativePath = decodeURIComponent(pathname.slice(1)); }
+  catch { response.writeHead(400); response.end('Invalid asset path'); return; }
+  const resolvedPath = path.resolve(buildRoot, relativePath);
+  if (!resolvedPath.startsWith(buildRoot + path.sep)) {
+    response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    response.end('Forbidden');
+    return;
+  }
+  void sendFile(response, resolvedPath);
 }
 
 function sendJson(response, statusCode, payload) {
@@ -153,7 +187,7 @@ const server = createServer((request, response) => {
       response.end();
       return;
     }
-    return void sendFile(response, path.join(projectRoot, 'login.html'));
+    return void sendAppIndex(response);
   }
 
   if (!hasValidSession(request)) {
@@ -240,6 +274,14 @@ const server = createServer((request, response) => {
 
   if (pageRoutes.has(pathname)) {
     return void sendFile(response, path.join(projectRoot, pageRoutes.get(pathname)));
+  }
+
+  if (pathname === '/' || pathname === '/index.html') {
+    return void sendAppIndex(response);
+  }
+
+  if (pathname.startsWith('/assets/')) {
+    return void sendBuiltAsset(response, pathname);
   }
 
   const prefix = '/node_modules/h5wasm/dist/';

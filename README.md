@@ -4,7 +4,7 @@ Aplicação Node.js para visualizar volumes Rainbow 5 (`.vol`) de Chapecó e ODI
 
 ## Executar
 
-Requer Node.js 18 ou superior.
+Requer Node.js 22.12 ou superior para o build do frontend React/Vite.
 
 ```powershell
 npm install
@@ -17,7 +17,11 @@ Preencha `.env` com a senha FTP e uma credencial de serviço do Google Cloud com
 npm start
 ```
 
-Abra `http://localhost:3000`. O servidor consulta cada fonte a cada 30 segundos por padrão, baixa o dBZ mais recente de Chapecó e os 10 ODIM mais recentes de POA. A tela acompanha os dois radares por padrão; use as caixas de seleção para ocultar ou exibir cada um e os seletores ao lado para escolher o volume automático mais recente ou um arquivo anterior. Campo, elevação e opacidade são configurados separadamente em cada radar. O botão **Loop · 1 s** percorre os volumes salvos daquele radar; **Pausar** mantém o volume atual. Use a ferramenta de polígono no canto superior direito. Ao passar o mouse sobre uma área, os botões contextuais permitem excluí-la, editar seus vértices ou criar um alerta. O alerta gera uma mensagem copiável e seus dados são incluídos no KML exportado. Também é possível abrir um arquivo local para acrescentá-lo ao mapa.
+Para desenvolver, use dois terminais: `npm start` inicia as APIs e a coleta local; `npm run dev` abre o frontend React/Vite em `http://localhost:5173`. O proxy do Vite encaminha chamadas de API para o servidor na porta 3000. Para executar a versão compilada localmente, rode `npm run build` e depois `npm start`.
+
+Em produção, o Node serve o frontend compilado em `dist/` e mantém as APIs, autenticação, MariaDB e coleta dos radares. No deploy Node.js da Hostinger conectado ao GitHub, configure o comando de build como `npm run build` e mantenha o comando de inicialização `npm start`; os pushes continuam disparando os deploys pelo mesmo repositório.
+
+Abra a interface local em `http://localhost:5173` no modo de desenvolvimento. O servidor consulta cada fonte a cada 30 segundos por padrão, baixa o dBZ mais recente de Chapecó e os 10 ODIM mais recentes de POA. A tela acompanha os dois radares por padrão; use as caixas de seleção para ocultar ou exibir cada um e os seletores ao lado para escolher o volume automático mais recente ou um arquivo anterior. Campo, elevação e opacidade são configurados separadamente em cada radar. O botão **Loop · 1 s** percorre os volumes salvos daquele radar; **Pausar** mantém o volume atual. Use a ferramenta de polígono no canto superior direito. Ao passar o mouse sobre uma área, os botões contextuais permitem excluí-la, editar seus vértices ou criar um alerta. O alerta gera uma mensagem copiável e seus dados são incluídos no KML exportado. Também é possível abrir um arquivo local para acrescentá-lo ao mapa.
 
 O acesso à plataforma é protegido por login. Configure `AUTH_USERNAME` e `AUTH_PASSWORD` no `.env` local e no painel do deploy. A sessão expira após 8 horas; use **Sair** para encerrá-la. Em produção, publique a aplicação por HTTPS.
 
