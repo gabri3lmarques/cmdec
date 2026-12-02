@@ -386,7 +386,7 @@ function KmlAreas() {
               </Accordion.Trigger>
             </Accordion.Header>
           </div>
-          <Accordion.Content className="areas-accordion-content">
+          <Accordion.Content forceMount className="areas-accordion-content">
             <p className="section-description">{'Desenhe uma \u00e1rea no mapa para cadastrar um alerta, editar os v\u00e9rtices ou exportar em KML.'}</p>
             <label className="control-field document-name"><span className="field-label">Nome do arquivo KML</span><input id="kml-document-name" value={documentName} maxLength={80} onChange={event => setDocumentName(event.target.value)} /></label>
             <div className="area-list" aria-live="polite">
