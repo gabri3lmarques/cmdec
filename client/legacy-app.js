@@ -38,8 +38,8 @@ const nativeFetch = window.fetch.bind(window);
     map.on(L.Draw.Event.CREATED, event => {
       event.layer.setStyle(kmlDrawStyle);
       event.layer.kmlName = `Área ${editableAreas.getLayers().length + 1}`;
-      attachKmlDeleteHandle(event.layer);
       editableAreas.addLayer(event.layer);
+      attachKmlDeleteHandle(event.layer);
       renderKmlAreaList();
       void persistKmlArea(event.layer).catch(showKmlPersistenceError);
     });
@@ -692,7 +692,10 @@ const nativeFetch = window.fetch.bind(window);
         iconSize: [42, 42], iconAnchor: [21, 21],
         html: '<span class="kml-alert-siren" role="img" aria-label="Esta \u00e1rea possui um alerta">&#128680;</span>'
       });
-      const center = typeof layer.getCenter === 'function' ? layer.getCenter() : layer.getBounds().getCenter();
+      let center = layer.getBounds().getCenter();
+      if (layer._map && typeof layer.getCenter === 'function') {
+        try { center = layer.getCenter(); } catch { /* Use the bounds center until Leaflet can calculate its centroid. */ }
+      }
       if (layer.kmlAlertMarker) {
         layer.kmlAlertMarker.setLatLng(center);
         layer.kmlAlertMarker.setIcon(icon);
@@ -1052,8 +1055,8 @@ const nativeFetch = window.fetch.bind(window);
           layer.kmlName = record.name;
           layer.kmlAlert = record.alert || null;
           layer.setStyle(getKmlAreaStyle(layer));
-          attachKmlDeleteHandle(layer);
           editableAreas.addLayer(layer);
+          attachKmlDeleteHandle(layer);
         }
         renderKmlAreaList();
         kmlPersistenceStatus.textContent = `${(result.areas || []).length} ${result.areas?.length === 1 ? 'área carregada' : 'áreas carregadas'} do banco de dados.`;
