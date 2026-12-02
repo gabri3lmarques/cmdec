@@ -483,7 +483,7 @@
         <div class="radar-source"><div class="radar-source-head"><label><input id="show-poa" type="checkbox" checked> Porto Alegre (POA)</label><button id="loop-poa" class="loop-button" type="button" aria-pressed="false">▶ Loop · 1 s</button></div><select id="file-poa" aria-label="Volume de Porto Alegre"></select></div>
     </fieldset>
       <div id="radar-details" class="radar-details" aria-live="polite"></div>
-      <label class="radar-opacity state-border-control" for="rs-border-opacity"><span id="rs-border-opacity-label">Opacidade da borda · 80%</span><input id="rs-border-opacity" type="range" min="0" max="100" step="5" value="80" aria-label="Opacidade da borda do Rio Grande do Sul"></label>
+      <label class="radar-opacity state-border-control" for="rs-border-opacity"><span id="rs-border-opacity-label">Opacidade da borda · 50%</span><input id="rs-border-opacity" type="range" min="0" max="100" step="5" value="50" aria-label="Opacidade da borda do Rio Grande do Sul"></label>
       <div class="section-heading"><span>Áreas de atenção</span><span id="kml-count" class="section-kicker">0 áreas</span></div>
       <section class="kml-panel" aria-label="Desenho e exportação de KML">
         <p class="kml-hint">Use a ferramenta de polígono no canto superior direito. Ao passar o mouse ou tocar numa área, surgem ações para excluir, editar ou criar um alerta.</p>
@@ -762,7 +762,7 @@
     map.getPane('radarPane').style.zIndex = 450;
     map.getPane('radarPane').style.pointerEvents = 'none';
     map.createPane('stateBoundaryPane');
-    map.getPane('stateBoundaryPane').style.zIndex = 470;
+    map.getPane('stateBoundaryPane').style.zIndex = 440;
     map.createPane('drawingPane');
     map.getPane('drawingPane').style.zIndex = 520;
     const editableAreas = L.featureGroup().addTo(map);
