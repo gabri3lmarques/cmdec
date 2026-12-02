@@ -1239,13 +1239,14 @@ const nativeFetch = window.fetch.bind(window);
 
     function remoteId(file) { return `${file.source}|${file.name}`; }
 
-    async function loadRemoteFile(file, shouldCommit = () => true) {
+    async function loadRemoteFile(file, shouldCommit = () => true, historyDate = null) {
       const config = sourceConfigs[file.source];
       if (!config) return;
       if (!shouldCommit()) return;
-      const key = `${remoteId(file)}|${file.modifiedAt}|${file.size}`;
+      const key = `${remoteId(file)}|${file.modifiedAt}|${file.size}|${historyDate || ''}`;
       if (radarStates.get(file.source)?.fileKey === key) return;
-      const response = await fetch(`/api/radars/file/${encodeURIComponent(file.source)}/${encodeURIComponent(file.name)}`, { cache: 'no-store' });
+      const query = historyDate ? `?date=${encodeURIComponent(historyDate)}` : '';
+      const response = await fetch(`/api/radars/file/${encodeURIComponent(file.source)}/${encodeURIComponent(file.name)}${query}`, { cache: 'no-store' });
       if (!response.ok) throw new Error(`Falha ao abrir ${file.name} (HTTP ${response.status}).`);
       const blob = await response.blob();
       if (!shouldCommit()) return;
@@ -1374,6 +1375,14 @@ const nativeFetch = window.fetch.bind(window);
         else void startRadarLoop(source);
       });
     }
+
+    window.addEventListener('radar-history-frame-selected', event => {
+      const { source, file, date } = event.detail || {};
+      if (!sourceConfigs[source] || !file || !date) return;
+      void loadRemoteFile({ ...file, source }, () => true, date).catch(error => {
+        status.textContent = `N\u00e3o foi poss\u00edvel abrir o hist\u00f3rico: ${error.message}`;
+      });
+    });
 
     window.addEventListener('radar-alert-dialog-close', () => {
       alertDialogIsOpen = false;

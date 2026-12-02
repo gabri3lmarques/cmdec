@@ -33,11 +33,34 @@ if (!status.poa.enabled) {
 
 let stopped = false;
 let tokenCache = null;
+const historyCatalogs = new Map();
+const HISTORY_CATALOG_TTL_MS = 5 * 60_000;
 
 function safeName(name) {
   const base = path.basename(name);
   if (!base || base === '.' || base === '..' || /[\\/\0]/.test(base)) throw new Error('Nome de arquivo inválido recebido da fonte.');
   return base;
+}
+
+function brazilToday() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function brazilDayRange(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw new Error('Data inv\u00e1lida para o hist\u00f3rico.');
+  const selectedDay = Date.parse(`${day}T00:00:00Z`);
+  const today = Date.parse(`${brazilToday()}T00:00:00Z`);
+  const age = Math.round((today - selectedDay) / 86_400_000);
+  if (!Number.isFinite(selectedDay) || age < 0 || age > 6) throw new Error('O hist\u00f3rico est\u00e1 dispon\u00edvel para os \u00faltimos sete dias.');
+  const start = new Date(`${day}T00:00:00-03:00`);
+  if (start.toISOString().slice(0, 10) !== day) throw new Error('Data inv\u00e1lida para o hist\u00f3rico.');
+  const end = new Date(start.getTime() + 86_400_000);
+  const utcDays = [...new Set([start.toISOString().slice(0, 10), new Date(end.getTime() - 1).toISOString().slice(0, 10)])];
+  return { start: start.getTime(), end: end.getTime(), utcDays };
 }
 
 async function storedFiles(source) {
@@ -57,10 +80,11 @@ export async function getRadarSnapshot() {
   return { status, files: [...chapeco, ...poa].sort((a, b) => Date.parse(b.modifiedAt) - Date.parse(a.modifiedAt)) };
 }
 
-export async function resolveRadarFile(source, filename) {
+export async function resolveRadarFile(source, filename, historyDay = null) {
   if (!Object.hasOwn(sourceDirs, source)) return null;
   let name;
   try { name = safeName(filename); } catch { return null; }
+  if (historyDay) return resolveHistoricalRadarFile(source, historyDay, name);
   const candidate = path.resolve(sourceDirs[source], name);
   if (!candidate.startsWith(sourceDirs[source] + path.sep)) return null;
   try {
@@ -330,9 +354,11 @@ async function gcsRequest(url, options = {}) {
   return response;
 }
 
-async function listPoaObjects() {
-  const today = new Date();
-  const days = [0, 1].map(offset => { const date = new Date(today); date.setUTCDate(date.getUTCDate() - offset); return date.toISOString().slice(0, 10); });
+async function listPoaObjects(days = null) {
+  if (!days?.length) {
+    const today = new Date();
+    days = [0, 1].map(offset => { const date = new Date(today); date.setUTCDate(date.getUTCDate() - offset); return date.toISOString().slice(0, 10); });
+  }
   const objects = new Map();
   for (const day of days) {
     let pageToken;
@@ -347,6 +373,70 @@ async function listPoaObjects() {
     } while (pageToken);
   }
   return [...objects.values()].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
+}
+
+async function getHistoryCatalog(source, day) {
+  if (!Object.hasOwn(sourceDirs, source)) throw new Error('Fonte de radar inv\u00e1lida.');
+  const range = brazilDayRange(day);
+  const cacheKey = `${source}|${day}`;
+  const cached = historyCatalogs.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.files;
+
+  let files;
+  if (source === 'chapeco') {
+    if (!ftpPassword) throw new Error('Configure FTP_PASS para consultar o hist\u00f3rico de Chapec\u00f3.');
+    const ftp = await openFtp();
+    try {
+      files = (await listFtpFiles(ftp))
+        .filter(file => file.name.toLowerCase().endsWith('dbz.vol'))
+        .map(file => ({ ...file, source, objectName: file.name }));
+    } finally { ftp.close(); }
+  } else {
+    files = (await listPoaObjects(range.utcDays)).map(object => ({
+      name: safeName(object.name), objectName: object.name,
+      modifiedAt: object.updated || null,
+      size: object.size != null && Number.isFinite(Number(object.size)) ? Number(object.size) : null,
+      source
+    }));
+  }
+
+  files = files.filter(file => {
+    const timestamp = Date.parse(file.modifiedAt || '');
+    return Number.isFinite(timestamp) && timestamp >= range.start && timestamp < range.end;
+  }).sort((a, b) => Date.parse(a.modifiedAt) - Date.parse(b.modifiedAt));
+  historyCatalogs.set(cacheKey, { files, expiresAt: Date.now() + HISTORY_CATALOG_TTL_MS });
+  if (historyCatalogs.size > 20) historyCatalogs.delete(historyCatalogs.keys().next().value);
+  return files;
+}
+
+export async function listRadarHistory(source, day) {
+  return (await getHistoryCatalog(source, day)).map(({ name, modifiedAt, size }) => ({ name, modifiedAt, size, source }));
+}
+
+async function resolveHistoricalRadarFile(source, day, filename) {
+  const file = (await getHistoryCatalog(source, day)).find(item => item.name === filename);
+  if (!file) return null;
+  const destination = path.join(sourceDirs[source], safeName(file.name));
+  let localInfo = null;
+  try { localInfo = await stat(destination); } catch {}
+  const remoteTimestamp = Date.parse(file.modifiedAt || '');
+  const changed = !localInfo
+    || (file.size !== null && localInfo.size !== file.size)
+    || (Number.isFinite(remoteTimestamp) && Math.abs(localInfo.mtimeMs - remoteTimestamp) >= 1000);
+  if (!changed) return destination;
+
+  if (source === 'chapeco') {
+    const ftp = await openFtp();
+    try { await saveAtomically(source, file.name, target => ftp.download(file.objectName, target), file.size, file.modifiedAt); }
+    finally { ftp.close(); }
+  } else {
+    const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(gcsBucket)}/o/${encodeURIComponent(file.objectName)}?alt=media`;
+    await saveAtomically(source, file.name, async target => {
+      const response = await gcsRequest(url);
+      await pipeline(response.body, createWriteStream(target));
+    }, file.size, file.modifiedAt);
+  }
+  return destination;
 }
 
 async function pollPoa() {

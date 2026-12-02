@@ -112,6 +112,107 @@ function RadixSelect({ value, options, onValueChange, label, placeholder, trigge
   );
 }
 
+function brazilDateKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function dateFromKey(value) {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day, 12);
+}
+
+function minuteOfDay(value) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value));
+  const values = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+  return values.hour * 60 + values.minute;
+}
+
+function formatRadarTime(value) {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+}
+
+function RadarHistoryTimeline({ source, label }) {
+  const today = brazilDateKey();
+  const [date, setDate] = useState(today);
+  const [month, setMonth] = useState(() => dateFromKey(today));
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [files, setFiles] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [minute, setMinute] = useState(12 * 60);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const minimumDate = dateFromKey(brazilDateKey(new Date(Date.now() - 6 * 86_400_000)));
+  const maximumDate = dateFromKey(today);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    setFiles([]);
+    setSelectedFile(null);
+    fetch(`/api/radars/history?source=${encodeURIComponent(source)}&date=${encodeURIComponent(date)}`, { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Falha ao consultar o histórico.');
+        return payload.files || [];
+      })
+      .then(items => {
+        setFiles(items);
+        if (items.length) setMinute(minuteOfDay(items.at(-1).modifiedAt));
+      })
+      .catch(fetchError => { if (fetchError.name !== 'AbortError') setError(fetchError.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [source, date]);
+
+  const chooseFrame = value => {
+    if (!files.length) return;
+    const target = Number(value);
+    const nearest = files.reduce((best, file) => {
+      const time = minuteOfDay(file.modifiedAt);
+      const distance = Math.abs(time - target);
+      return !best || distance < best.distance ? { file, distance } : best;
+    }, null)?.file;
+    if (!nearest) return;
+    setSelectedFile(nearest);
+    setMinute(minuteOfDay(nearest.modifiedAt));
+    window.dispatchEvent(new CustomEvent('radar-history-frame-selected', { detail: { source, file: nearest, date } }));
+  };
+
+  return (
+    <section className="history-timeline" aria-label={`Histórico do radar ${label}`}>
+      <div className="history-heading"><span><Clock3 size={14} />Histórico</span><span>{loading ? 'Buscando...' : `${files.length} ${files.length === 1 ? 'imagem' : 'imagens'}`}</span></div>
+      <Popover.Root open={calendarOpen} onOpenChange={setCalendarOpen}>
+        <Popover.Trigger asChild><button className="picker-trigger history-date-trigger" type="button"><CalendarDays size={14} /><span>{new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full' }).format(dateFromKey(date))}</span><ChevronDown size={14} /></button></Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className="picker-popover history-calendar-popover" side="bottom" align="start" sideOffset={6}>
+            <div className="calendar-heading">
+              <button className="calendar-nav" type="button" aria-label="Mês anterior" onClick={() => setMonth(current => new Date(current.getFullYear(), current.getMonth() - 1, 1))}><ChevronLeft size={16} /></button>
+              <strong>{new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(month)}</strong>
+              <button className="calendar-nav" type="button" aria-label="Próximo mês" onClick={() => setMonth(current => new Date(current.getFullYear(), current.getMonth() + 1, 1))}><ChevronRight size={16} /></button>
+            </div>
+            <DayPicker className="radix-calendar" mode="single" month={month} onMonthChange={setMonth} selected={dateFromKey(date)} onSelect={day => {
+              if (!day) return;
+              setDate(makeDateKey(day));
+              setCalendarOpen(false);
+            }} disabled={{ before: minimumDate, after: maximumDate }} showOutsideDays hideNavigation locale={ptBR} weekStartsOn={0} animate />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      <div className="history-slider-label"><span>{`${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`}</span><span>{selectedFile ? `Imagem disponível às ${formatRadarTime(selectedFile.modifiedAt)}` : 'Escolha um horário'}</span></div>
+      <Slider.Root className="radix-slider history-slider" value={[minute]} min={0} max={1439} step={1} disabled={loading || !files.length} onValueChange={values => setMinute(Number(values[0]))} onValueCommit={values => chooseFrame(values[0])}>
+        <Slider.Track className="radix-slider-track"><Slider.Range className="radix-slider-range" /></Slider.Track>
+        <Slider.Thumb className="radix-slider-thumb" aria-label={`Horário do histórico de ${label}`} />
+      </Slider.Root>
+      <div className="history-hour-labels"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:59</span></div>
+      {error && <span className="history-message is-error">{error}</span>}
+      {!loading && !error && !files.length && <span className="history-message">Nenhuma imagem disponível neste dia.</span>}
+    </section>
+  );
+}
+
 function SourceCard({ source, label, color, options, selected, visible, looping, card, onVisible, onSelect, onLoop }) {
   return (
     <Accordion.Item value={source} className="source-card" style={{ '--source-color': color }}>
@@ -134,6 +235,7 @@ function SourceCard({ source, label, color, options, selected, visible, looping,
             {looping ? <Pause size={14} /> : <Play size={14} />}{looping ? 'Pausar' : 'Loop'}
           </button>
         </div>
+        <RadarHistoryTimeline source={source} label={label} />
         {card && <RadarCard card={card} />}
       </Accordion.Content>
     </Accordion.Item>

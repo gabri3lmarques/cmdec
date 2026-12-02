@@ -14,7 +14,7 @@ import {
   setSessionCookie,
   verifyLogin
 } from './auth.mjs';
-import { getRadarSnapshot, resolveRadarFile, startRadarIngestion } from './radar-ingest.mjs';
+import { getRadarSnapshot, listRadarHistory, resolveRadarFile, startRadarIngestion } from './radar-ingest.mjs';
 import { KmlAreaError, createKmlArea, deleteKmlArea, listKmlAreas, updateKmlArea } from './kml-areas.mjs';
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -213,6 +213,14 @@ const server = createServer((request, response) => {
     return;
   }
 
+  if (pathname === '/api/radars/history' && request.method === 'GET') {
+    const source = url.searchParams.get('source');
+    const date = url.searchParams.get('date');
+    void listRadarHistory(source, date).then(files => sendJson(response, 200, { files }))
+      .catch(error => sendJson(response, 400, { error: error.message }));
+    return;
+  }
+
   if (pathname === '/api/areas' && request.method === 'GET') {
     void listKmlAreas().then(areas => sendJson(response, 200, { areas }))
       .catch(error => sendKmlAreaError(response, error));
@@ -248,7 +256,7 @@ const server = createServer((request, response) => {
     let filename;
     try { source = decodeURIComponent(fileMatch[1]); filename = decodeURIComponent(fileMatch[2]); }
     catch { response.writeHead(400); response.end('Invalid file path'); return; }
-    void resolveRadarFile(source, filename).then(filePath => {
+    void resolveRadarFile(source, filename, url.searchParams.get('date')).then(filePath => {
       if (!filePath) { response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); response.end('Radar file not found'); return; }
       response.writeHead(200, {
         'Content-Type': contentTypes[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
