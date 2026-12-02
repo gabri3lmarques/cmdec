@@ -133,6 +133,19 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .loading-orbit { width: 12px; height: 12px; border: 2px solid #dce8f3; border-top-color: #3284d2; border-radius: 50%; animation: orbit .9s linear infinite; }
 @keyframes orbit { to { transform: rotate(360deg); } }
 .radar-config-list { display: grid; gap: 8px; margin-top: 9px; }
+.radar-accordion-list { display: grid; gap: 8px; margin-top: 13px; }
+.source-card { padding: 0; overflow: hidden; }
+.source-card-head { padding: 10px 11px; }
+.source-accordion-header { min-width: 0; flex: 1; }
+.source-accordion-trigger { display: flex; width: 100%; min-width: 0; align-items: center; gap: 9px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.source-accordion-trigger:focus-visible, .areas-accordion-trigger:focus-visible { outline: 3px solid rgba(40,123,224,.2); outline-offset: 3px; }
+.source-accordion-chevron, .areas-accordion-chevron { flex: 0 0 auto; color: #91a0b0; transition: transform .18s ease; }
+.source-card[data-state="open"] .source-accordion-chevron, .areas-accordion [data-state="open"] .areas-accordion-chevron { transform: rotate(180deg); }
+.source-accordion-content, .areas-accordion-content { overflow: hidden; }
+.source-card-controls { margin: 0 11px 10px; }
+.source-accordion-content .radar-config-card { margin: 0 11px 11px; }
+.manual-source-card { --source-color: #8295aa; }
+.manual-source-card > .source-accordion-header { padding: 10px 11px; }
 .radar-config-card { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 11px; background: #f9fbfd; }
 .config-card-title { display: flex; grid-column: 1 / -1; align-items: center; gap: 7px; }
 .config-card-title strong { color: #45576c; font-size: .7rem; font-weight: 670; }
@@ -156,6 +169,13 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .boundary-heading > div span { color: #9aa6b5; font-size: .57rem; }
 .boundary-value { color: #6084a8; font-size: .64rem; font-weight: 680; }
 .area-count { display: grid; width: 29px; height: 29px; place-items: center; border: 1px solid #e6edf4; border-radius: 9px; background: #f8fafc; color: #75879b; font-size: .67rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.areas-section .section-title-row { margin-bottom: 0; }
+.areas-accordion-header { min-width: 0; flex: 1; }
+.areas-accordion-trigger { display: flex; width: 100%; align-items: center; gap: 10px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.areas-accordion-trigger > span:first-child { min-width: 0; flex: 1; }
+.areas-accordion-trigger .eyebrow { margin-bottom: 5px; }
+.areas-accordion-trigger strong { color: #192a3e; font-size: 1.02rem; font-weight: 690; letter-spacing: -.035em; }
+.areas-accordion-content { padding-top: 9px; }
 .document-name input, .dialog-field input, .dialog-field textarea { width: 100%; min-width: 0; border: 1px solid #e3e9ef; border-radius: 8px; outline: none; background: #fbfcfe; color: #3e5065; font-size: .68rem; }
 .document-name input { height: 35px; padding: 0 10px; }
 .document-name input:focus, .dialog-field input:focus, .dialog-field textarea:focus { border-color: #8ebbe8; box-shadow: 0 0 0 3px rgba(40,123,224,.1); background: #fff; }

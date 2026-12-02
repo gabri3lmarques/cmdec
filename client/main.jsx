@@ -7,6 +7,7 @@ import { Popover } from '@animate-ui/react/primitives/radix-ui/popover';
 import { Select } from '@animate-ui/react/primitives/radix-ui/select';
 import { Slider } from '@animate-ui/react/primitives/radix-ui/slider';
 import { Switch } from '@animate-ui/react/primitives/radix-ui/switch';
+import { Accordion } from '@animate-ui/react/primitives/radix-ui/accordion';
 import { DayPicker } from '@daypicker/react';
 import { ptBR } from '@daypicker/react/locale/pt-BR';
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CloudRain, Clock3, Copy, Download, FileUp, Layers3, MapPinned, Minus, Pause, Play, Plus, Radio, Trash2, Waves, X, Bell } from 'lucide-react';
@@ -111,23 +112,31 @@ function RadixSelect({ value, options, onValueChange, label, placeholder, trigge
   );
 }
 
-function SourceCard({ source, label, color, options, selected, visible, looping, onVisible, onSelect, onLoop }) {
+function SourceCard({ source, label, color, options, selected, visible, looping, card, onVisible, onSelect, onLoop }) {
   return (
-    <article className="source-card" style={{ '--source-color': color }}>
+    <Accordion.Item value={source} className="source-card" style={{ '--source-color': color }}>
       <div className="source-card-head">
-        <span className="source-mark" aria-hidden="true"><Radio size={15} /></span>
-        <div className="source-heading"><strong>{label}</strong><span>Radar meteorológico</span></div>
-        <Switch.Root className="radix-switch" checked={visible} onCheckedChange={onVisible} aria-label={`Exibir radar ${label}`}>
+        <Accordion.Header className="source-accordion-header">
+          <Accordion.Trigger className="source-accordion-trigger">
+            <span className="source-mark" aria-hidden="true"><Radio size={15} /></span>
+            <span className="source-heading"><strong>{label}</strong><span>{'Radar meteorol\u00f3gico'}</span></span>
+            <ChevronDown className="source-accordion-chevron" size={16} aria-hidden="true" />
+          </Accordion.Trigger>
+        </Accordion.Header>
+        <Switch.Root className="radix-switch" checked={visible} onCheckedChange={onVisible} aria-label={'Exibir radar ' + label}>
           <Switch.Thumb className="radix-switch-thumb" />
         </Switch.Root>
       </div>
-      <div className="source-card-controls">
-        <RadixSelect label={`Volume de ${label}`} value={selected} options={options} onValueChange={onSelect} />
-        <button className={`button button-subtle source-loop${looping ? ' is-active' : ''}`} type="button" onClick={onLoop} aria-pressed={looping}>
-          {looping ? <Pause size={14} /> : <Play size={14} />}{looping ? 'Pausar' : 'Loop'}
-        </button>
-      </div>
-    </article>
+      <Accordion.Content className="source-accordion-content">
+        <div className="source-card-controls">
+          <RadixSelect label={'Volume de ' + label} value={selected} options={options} onValueChange={onSelect} />
+          <button className={'button button-subtle source-loop' + (looping ? ' is-active' : '')} type="button" onClick={onLoop} aria-pressed={looping}>
+            {looping ? <Pause size={14} /> : <Play size={14} />}{looping ? 'Pausar' : 'Loop'}
+          </button>
+        </div>
+        {card && <RadarCard card={card} />}
+      </Accordion.Content>
+    </Accordion.Item>
   );
 }
 
@@ -162,7 +171,7 @@ function RadarCard({ card }) {
   );
 }
 
-function RadarControls() {
+function RadarControls({ sourceOptions, sourceSelection, sourceVisibility, loops, onVisible, onSelect, onLoop }) {
   const [cards, setCards] = useState([]);
   useEffect(() => {
     const update = event => setCards(Array.isArray(event.detail) ? event.detail : []);
@@ -170,7 +179,15 @@ function RadarControls() {
     return () => window.removeEventListener('radar-states-changed', update);
   }, []);
   if (!cards.length) return <div className="empty-radars"><span className="loading-orbit" />Aguardando os primeiros volumes</div>;
-  return <div className="radar-config-list">{cards.map(card => <RadarCard key={card.key} card={card} />)}</div>;
+  const getCard = source => cards.find(card => card.key === source);
+  const localCard = cards.find(card => card.key === 'manual');
+  return (
+    <Accordion.Root type="multiple" className="radar-accordion-list">
+      <SourceCard source="chapeco" label={'Chapec\u00f3'} color="#38bdf8" options={sourceOptions.chapeco.length ? sourceOptions.chapeco : [{ value: 'auto:chapeco', label: 'Mais recente \u00b7 autom\u00e1tico' }]} selected={sourceSelection.chapeco} visible={sourceVisibility.chapeco} looping={loops.chapeco} card={getCard('chapeco')} onVisible={value => onVisible('chapeco', value)} onSelect={value => onSelect('chapeco', value)} onLoop={() => onLoop('chapeco')} />
+      <SourceCard source="poa" label="Porto Alegre" color="#a78bfa" options={sourceOptions.poa.length ? sourceOptions.poa : [{ value: 'auto:poa', label: 'Mais recente \u00b7 autom\u00e1tico' }]} selected={sourceSelection.poa} visible={sourceVisibility.poa} looping={loops.poa} card={getCard('poa')} onVisible={value => onVisible('poa', value)} onSelect={value => onSelect('poa', value)} onLoop={() => onLoop('poa')} />
+      {localCard && <Accordion.Item value="manual" className="source-card manual-source-card"><Accordion.Header className="source-accordion-header"><Accordion.Trigger className="source-accordion-trigger"><span className="source-mark"><FileUp size={15} /></span><span className="source-heading"><strong>{localCard.label}</strong><span>Volume carregado localmente</span></span><ChevronDown className="source-accordion-chevron" size={16} aria-hidden="true" /></Accordion.Trigger></Accordion.Header><Accordion.Content className="source-accordion-content"><RadarCard card={localCard} /></Accordion.Content></Accordion.Item>}
+    </Accordion.Root>
+  );
 }
 
 function StateOpacityControl() {
@@ -255,24 +272,38 @@ function KmlAreas() {
     return () => window.removeEventListener('radar-kml-areas-changed', update);
   }, []);
   return (
-    <section className="section-block">
-      <div className="section-title-row"><div><span className="eyebrow">DESENHO NO MAPA</span><h2>Áreas de atenção</h2></div><span className="area-count">{areas.length.toString().padStart(2, '0')}</span></div>
-      <p className="section-description">Desenhe uma área no mapa para cadastrar um alerta, editar os vértices ou exportar em KML.</p>
-      <label className="control-field document-name"><span className="field-label">Nome do arquivo KML</span><input id="kml-document-name" value={documentName} maxLength={80} onChange={event => setDocumentName(event.target.value)} /></label>
-      <div className="area-list" aria-live="polite">
-        {areas.length === 0 ? <div className="area-empty"><MapPinned size={17} /><span>Nenhuma área desenhada</span></div> : areas.map((area, index) => (
-          <label className="area-item" key={area.id}>
-            <span className="area-index">{String(index + 1).padStart(2, '0')}</span>
-          <input aria-label={`Nome da área ${index + 1}`} defaultValue={area.name} onChange={event => window.dispatchEvent(new CustomEvent('radar-kml-rename', { detail: { id: area.id, layer: area.layer, name: event.target.value } }))} onBlur={event => window.dispatchEvent(new CustomEvent('radar-kml-rename-commit', { detail: { layer: area.layer, name: event.target.value } }))} />
-            {area.level && <span className={`alert-chip level-${area.level}`}>{area.level}</span>}
-          </label>
-        ))}
-      </div>
-      <div className="persistence-line"><span className="status-dot" /><LegacyText id="kml-persistence-status" fallback="Conectando ao banco de dados…" /></div>
-      <div className="button-row">
-        <button id="export-kml" className="button button-primary" type="button" disabled={!areas.length}><Download size={15} />Exportar KML</button>
-        <button id="clear-kml" className="button button-subtle" type="button" disabled={!areas.length}><Trash2 size={14} />Limpar</button>
-      </div>
+    <section className="section-block areas-section">
+      <Accordion.Root type="single" collapsible className="areas-accordion">
+        <Accordion.Item value="areas">
+          <div className="section-title-row">
+            <Accordion.Header className="areas-accordion-header">
+              <Accordion.Trigger className="areas-accordion-trigger">
+                <span><span className="eyebrow">DESENHO NO MAPA</span><strong>{'\u00c1reas de aten\u00e7\u00e3o'}</strong></span>
+                <span className="area-count">{areas.length.toString().padStart(2, '0')}</span>
+                <ChevronDown className="areas-accordion-chevron" size={16} aria-hidden="true" />
+              </Accordion.Trigger>
+            </Accordion.Header>
+          </div>
+          <Accordion.Content className="areas-accordion-content">
+            <p className="section-description">{'Desenhe uma \u00e1rea no mapa para cadastrar um alerta, editar os v\u00e9rtices ou exportar em KML.'}</p>
+            <label className="control-field document-name"><span className="field-label">Nome do arquivo KML</span><input id="kml-document-name" value={documentName} maxLength={80} onChange={event => setDocumentName(event.target.value)} /></label>
+            <div className="area-list" aria-live="polite">
+              {areas.length === 0 ? <div className="area-empty"><MapPinned size={17} /><span>{'Nenhuma \u00e1rea desenhada'}</span></div> : areas.map((area, index) => (
+                <label className="area-item" key={area.id}>
+                  <span className="area-index">{String(index + 1).padStart(2, '0')}</span>
+                  <input aria-label={'Nome da \u00e1rea ' + (index + 1)} defaultValue={area.name} onChange={event => window.dispatchEvent(new CustomEvent('radar-kml-rename', { detail: { id: area.id, layer: area.layer, name: event.target.value } }))} onBlur={event => window.dispatchEvent(new CustomEvent('radar-kml-rename-commit', { detail: { layer: area.layer, name: event.target.value } }))} />
+                  {area.level && <span className={'alert-chip level-' + area.level}>{area.level}</span>}
+                </label>
+              ))}
+            </div>
+            <div className="persistence-line"><span className="status-dot" /><LegacyText id="kml-persistence-status" fallback="Conectando ao banco de dados\u2026" /></div>
+            <div className="button-row">
+              <button id="export-kml" className="button button-primary" type="button" disabled={!areas.length}><Download size={15} />Exportar KML</button>
+              <button id="clear-kml" className="button button-subtle" type="button" disabled={!areas.length}><Trash2 size={14} />Limpar</button>
+            </div>
+          </Accordion.Content>
+        </Accordion.Item>
+      </Accordion.Root>
     </section>
   );
 }
@@ -618,11 +649,7 @@ function Dashboard() {
           <div className="dock-scroll">
             <section className="section-block radar-stations">
               <div className="section-title-row"><div><span className="eyebrow">REDE DE OBSERVAÇÃO</span><h1>Estações de radar</h1></div><span className="region-tag"><Waves size={12} />RS</span></div>
-              <div className="source-list">
-                <SourceCard source="chapeco" label="Chapecó" color="#38bdf8" options={sourceOptions.chapeco.length ? sourceOptions.chapeco : [{ value: 'auto:chapeco', label: 'Mais recente · automático' }]} selected={sourceSelection.chapeco} visible={sourceVisibility.chapeco} looping={loops.chapeco} onVisible={value => setSource('chapeco', 'visible', value)} onSelect={value => setSource('chapeco', 'file', value)} onLoop={() => setSource('chapeco', 'loop')} />
-                <SourceCard source="poa" label="Porto Alegre" color="#a78bfa" options={sourceOptions.poa.length ? sourceOptions.poa : [{ value: 'auto:poa', label: 'Mais recente · automático' }]} selected={sourceSelection.poa} visible={sourceVisibility.poa} looping={loops.poa} onVisible={value => setSource('poa', 'visible', value)} onSelect={value => setSource('poa', 'file', value)} onLoop={() => setSource('poa', 'loop')} />
-              </div>
-              <RadarControls />
+              <RadarControls sourceOptions={sourceOptions} sourceSelection={sourceSelection} sourceVisibility={sourceVisibility} loops={loops} onVisible={(source, value) => setSource(source, 'visible', value)} onSelect={(source, value) => setSource(source, 'file', value)} onLoop={source => setSource(source, 'loop')} />
               <StateOpacityControl />
             </section>
             <KmlAreas />
