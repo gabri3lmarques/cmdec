@@ -459,6 +459,23 @@
       outline: 2px solid #4d9be2;
       outline-offset: 3px;
     }
+    .alert-success-toast { position: fixed; z-index: 1200; top: 22px; left: 50%; display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 11px; width: min(390px, calc(100vw - 32px)); padding: 14px 16px 17px; overflow: hidden; border: 1px solid rgba(112,212,174,.55); border-radius: 15px; background: rgba(24,39,47,.97); box-shadow: 0 14px 40px rgba(13,25,34,.3), inset 0 1px rgba(255,255,255,.12); color: #effaf5; opacity: 0; pointer-events: none; transform: translate(-50%,-12px); transition: opacity .18s ease, transform .18s ease; }
+    .alert-success-toast[hidden] { display: none; }
+    .alert-success-toast.is-visible { opacity: 1; transform: translate(-50%,0); }
+    .alert-success-toast.is-leaving { opacity: 0; transform: translate(-50%,-8px); }
+    .alert-success-icon { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid rgba(121,220,174,.5); border-radius: 50%; background: rgba(78,190,139,.16); color: #8be0b5; font-size: 1rem; font-weight: 700; }
+    .alert-success-copy { display: grid; gap: 3px; min-width: 0; }
+    .alert-success-copy strong { font-size: .84rem; font-weight: 650; }
+    .alert-success-copy span { color: #aac4b7; font-size: .68rem; }
+    .alert-success-count { min-width: 28px; color: #c0d6ca; font-size: .72rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    .alert-success-progress { position: absolute; right: 0; bottom: 0; left: 0; height: 3px; background: rgba(255,255,255,.1); }
+    .alert-success-progress span { display: block; width: 100%; height: 100%; background: #78d4a9; transform: scaleX(0); transform-origin: left; }
+    .alert-success-toast.is-visible .alert-success-progress span { animation: alert-success-countdown 3s linear forwards; }
+    @keyframes alert-success-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+    @media (prefers-reduced-motion: reduce) {
+      .alert-success-toast { transition: none; }
+      .alert-success-progress span { animation: none !important; transform: scaleX(1); }
+    }
     @media (max-width: 640px) {
       .notification-toggle { top: 12px; right: 21px; }
       .panel-header { padding-right: 50px; }
@@ -506,6 +523,12 @@
   </aside>
   <button id="notification-toggle" class="notification-toggle" type="button" aria-label="Abrir notificações" aria-haspopup="dialog" aria-expanded="false" aria-controls="notification-center" title="Notificações"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="notification-badge" class="notification-badge" hidden></span></button>
   <div id="radar-update-toast" class="radar-update-toast" role="status" aria-live="polite" hidden><span class="radar-update-toast-dot" aria-hidden="true"></span><span id="radar-update-toast-label"></span></div>
+  <div id="alert-success-toast" class="alert-success-toast" role="status" aria-live="polite" hidden>
+    <span class="alert-success-icon" aria-hidden="true">✓</span>
+    <span class="alert-success-copy"><strong id="alert-success-title">Alerta criado com sucesso!</strong><span id="alert-success-subtitle">A janela fechará em alguns segundos.</span></span>
+    <span class="alert-success-count" aria-hidden="true">Fechando em <span id="alert-success-seconds">3</span>s</span>
+    <span class="alert-success-progress" aria-hidden="true"><span id="alert-success-progress-bar"></span></span>
+  </div>
   <section id="notification-center" class="notification-center" role="dialog" aria-label="Central de notificações" aria-modal="false" hidden>
     <header class="notification-center-header"><div><h2>Notificações</h2><p id="notification-summary">Atualizações recentes dos radares</p></div><span class="notification-center-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span></header>
     <div id="notification-list" class="notification-list" aria-live="polite"></div>
@@ -550,6 +573,11 @@
     const notificationList = document.querySelector('#notification-list');
     const radarUpdateToast = document.querySelector('#radar-update-toast');
     const radarUpdateToastLabel = document.querySelector('#radar-update-toast-label');
+    const alertSuccessToast = document.querySelector('#alert-success-toast');
+    const alertSuccessTitle = document.querySelector('#alert-success-title');
+    const alertSuccessSeconds = document.querySelector('#alert-success-seconds');
+    let alertSuccessCountdown = null;
+    let alertSuccessHideTimeout = null;
     const radarDetails = document.querySelector('#radar-details');
     const kmlAreaList = document.querySelector('#kml-area-list');
     const kmlCount = document.querySelector('#kml-count');
@@ -1568,26 +1596,64 @@
       ].join('\n');
     }
 
-    function generateKmlAlert() {
+    function showAlertSuccessToast(updated) {
+      if (alertSuccessCountdown) clearInterval(alertSuccessCountdown);
+      if (alertSuccessHideTimeout) clearTimeout(alertSuccessHideTimeout);
+      alertSuccessTitle.textContent = updated ? 'Alerta atualizado com sucesso!' : 'Alerta criado com sucesso!';
+      alertSuccessSeconds.textContent = '3';
+      alertSuccessToast.hidden = false;
+      alertSuccessToast.classList.remove('is-visible', 'is-leaving');
+      void alertSuccessToast.offsetWidth;
+      requestAnimationFrame(() => alertSuccessToast.classList.add('is-visible'));
+      let seconds = 3;
+      alertSuccessCountdown = setInterval(() => {
+        seconds -= 1;
+        alertSuccessSeconds.textContent = String(seconds);
+        if (seconds > 0) return;
+        clearInterval(alertSuccessCountdown);
+        alertSuccessCountdown = null;
+        alertSuccessToast.classList.remove('is-visible');
+        alertSuccessToast.classList.add('is-leaving');
+        alertSuccessHideTimeout = setTimeout(() => {
+          alertSuccessToast.hidden = true;
+          alertSuccessToast.classList.remove('is-leaving');
+          alertSuccessHideTimeout = null;
+        }, 200);
+      }, 1000);
+    }
+
+    async function generateKmlAlert() {
       if (!activeAlertLayer) return;
+      const layer = activeAlertLayer;
+      const updatingExistingAlert = Boolean(layer.kmlAlert);
       const level = KML_ALERT_LEVELS.find(item => item.value === alertLevelSelect.value) || KML_ALERT_LEVELS[1];
       const endDateTime = alertEndTimeInput.value;
-      activeAlertLayer.kmlAlert = {
+      layer.kmlAlert = {
         level: level.value,
         category: alertCategorySelect.value,
         event: alertEventSelect.value,
-        location: alertLocationInput.value.trim() || activeAlertLayer.kmlName || '',
+        location: alertLocationInput.value.trim() || layer.kmlName || '',
         startTime: formatAlertTime(alertStartTimeInput.value, ''),
         startValue: alertStartTimeInput.value,
         endTime: formatAlertTime(endDateTime.slice(11, 16), ''),
         endDateTime,
-        message: buildKmlAlertMessage(activeAlertLayer)
+        message: buildKmlAlertMessage(layer)
       };
-      activeAlertLayer.setStyle({ color: level.color });
-      void persistKmlArea(activeAlertLayer).catch(showKmlPersistenceError);
-      alertMessage.value = activeAlertLayer.kmlAlert.message;
+      layer.setStyle({ color: level.color });
+      alertMessage.value = layer.kmlAlert.message;
       alertCopyButton.disabled = false;
-      alertCopyStatus.textContent = 'Texto gerado. Revise antes de copiar ou enviar.';
+      alertGenerateButton.disabled = true;
+      alertCopyStatus.textContent = 'Salvando o alerta…';
+      try {
+        await persistKmlArea(layer);
+        showAlertSuccessToast(updatingExistingAlert);
+        alertCopyStatus.textContent = 'Alerta salvo. Revise o texto antes de copiar ou enviar.';
+      } catch (error) {
+        showKmlPersistenceError(error);
+        alertCopyStatus.textContent = `O alerta não foi salvo: ${error.message}`;
+      } finally {
+        alertGenerateButton.disabled = false;
+      }
     }
 
     async function copyAlertMessage() {
