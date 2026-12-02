@@ -398,7 +398,6 @@ const CONFETTI_PARTICLES = Array.from({ length: 38 }, (_, index) => {
 function AlertSaveCelebration({ phase, updated }) {
   return (
     <div className="alert-celebration" aria-live="polite" role="status">
-      <Dialog.Title className="sr-only">{updated ? 'Alerta atualizado' : 'Alerta criado'} com sucesso</Dialog.Title>
       <div className="celebration-confetti" aria-hidden="true">
         {CONFETTI_PARTICLES.map(particle => <motion.i key={particle.index} style={{ '--confetti-color': particle.color }} initial={{ x: 0, y: 0, rotate: 0, scale: .2, opacity: 0 }} animate={phase === 'confetti' ? { x: particle.x, y: particle.y + 25, rotate: particle.rotate, scale: [0.2, 1, 0.8], opacity: [0, 1, 0] } : { x: 0, y: 0, rotate: 0, scale: .2, opacity: 0 }} transition={{ duration: .95, delay: (particle.index % 5) * .018, ease: 'easeOut' }} />)}
       </div>
@@ -478,17 +477,17 @@ function AlertDialog() {
   useEffect(() => {
     if (!celebration) return undefined;
     if (celebration === 'siren') {
-      const confettiTimer = window.setTimeout(() => setCelebration('confetti'), 750);
+      const confettiTimer = window.setTimeout(() => setCelebration('confetti'), 1000);
       return () => window.clearTimeout(confettiTimer);
     }
     if (celebration === 'confetti') {
-      const checkTimer = window.setTimeout(() => setCelebration('check'), 950);
+      const checkTimer = window.setTimeout(() => setCelebration('check'), 1000);
       return () => window.clearTimeout(checkTimer);
     }
     const closeTimer = window.setTimeout(() => {
       setOpen(false);
       window.dispatchEvent(new CustomEvent('radar-alert-dialog-close'));
-    }, 1350);
+    }, 1000);
     return () => window.clearTimeout(closeTimer);
   }, [celebration]);
   const updateText = (key, id, value, eventName = 'input') => {
@@ -504,8 +503,13 @@ function AlertDialog() {
     }}>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content className={`alert-dialog-content${celebration ? ' is-celebrating' : ''}`}>
-          {celebration ? <AlertSaveCelebration phase={celebration} updated={Boolean(data.editing)} /> : (
+        <Dialog.Content className="alert-dialog-content">
+          {celebration ? (
+          <>
+          <div className="dialog-heading"><div><span className="eyebrow">ÁREA DE ATENÇÃO</span><Dialog.Title>Alerta salvo</Dialog.Title><Dialog.Description>{values.editing ? 'Alerta atualizado' : 'Alerta criado'} com sucesso.</Dialog.Description></div><Dialog.Close className="icon-button" aria-label="Fechar"><X size={17} /></Dialog.Close></div>
+          <div className="alert-celebration-body"><AlertSaveCelebration phase={celebration} updated={Boolean(data.editing)} /></div>
+          </>
+          ) : (
           <>
           <div className="dialog-heading"><div><span className="eyebrow">ÁREA DE ATENÇÃO</span><Dialog.Title>{values.editing ? 'Editar alerta' : 'Novo alerta'}</Dialog.Title><Dialog.Description>{values.area || 'Configure as informações e gere a mensagem de alerta.'}</Dialog.Description></div><Dialog.Close className="icon-button" aria-label="Fechar"><X size={17} /></Dialog.Close></div>
           <div className="alert-form-grid">
