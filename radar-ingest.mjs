@@ -238,14 +238,18 @@ async function listFtpFiles(ftp) {
   return [...files.values()];
 }
 
-function latestFile(files, suffix) {
+function latestFiles(files, suffix, limit = keepFiles) {
   const matches = files.filter(file => file.name.toLowerCase().endsWith(suffix.toLowerCase()));
   matches.sort((a, b) => {
     const aTime = Date.parse(a.modifiedAt || ''); const bTime = Date.parse(b.modifiedAt || '');
     if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return bTime - aTime;
     return b.name.localeCompare(a.name);
   });
-  return matches[0] || null;
+  return matches.slice(0, limit);
+}
+
+function latestFile(files, suffix) {
+  return latestFiles(files, suffix, 1)[0] || null;
 }
 
 async function pollChapeco() {
@@ -254,16 +258,23 @@ async function pollChapeco() {
   const ftp = await openFtp();
   try {
     const files = await listFtpFiles(ftp);
-    const latest = latestFile(files, 'dBZ.vol');
+    const recentFiles = latestFiles(files, 'dBZ.vol', keepFiles);
+    const latest = recentFiles[0];
     if (!latest) throw new Error('Nenhum arquivo dBZ.vol foi encontrado no FTP.');
     status.chapeco.latestRemote = latest.name;
-    const destination = path.join(sourceDirs.chapeco, safeName(latest.name));
-    let exists = false;
-    try { exists = (await stat(destination)).size > 0; } catch {}
-    if (!exists) {
-      await saveAtomically('chapeco', latest.name, target => ftp.download(latest.name, target), latest.size, latest.modifiedAt);
-      await cleanOldFiles('chapeco', '.vol');
+    for (const file of recentFiles) {
+      const destination = path.join(sourceDirs.chapeco, safeName(file.name));
+      let localInfo = null;
+      try { localInfo = await stat(destination); } catch {}
+      const remoteTimestamp = Date.parse(file.modifiedAt || '');
+      const changed = !localInfo
+        || (file.size !== null && localInfo.size !== file.size)
+        || (Number.isFinite(remoteTimestamp) && Math.abs(localInfo.mtimeMs - remoteTimestamp) >= 1000);
+      if (changed) {
+        await saveAtomically('chapeco', file.name, target => ftp.download(file.name, target), file.size, file.modifiedAt);
+      }
     }
+    await cleanOldFiles('chapeco', '.vol');
     status.chapeco.lastSuccess = new Date().toISOString();
     status.chapeco.error = null;
   } finally { ftp.close(); }
