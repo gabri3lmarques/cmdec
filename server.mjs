@@ -65,7 +65,7 @@ async function sendAppIndex(response) {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff'
     });
-    response.end('Frontend ainda nÃ£o compilado. Execute npm run build.');
+    response.end('Frontend ainda não compilado. Configure npm run build como comando de build no deploy e publique novamente.');
   }
 }
 
