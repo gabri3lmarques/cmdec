@@ -15,18 +15,25 @@ export class KmlAreaError extends Error {
 
 async function ensureSchema() {
   if (!schemaPromise) {
-    schemaPromise = getDatabasePool().query(`
-      CREATE TABLE IF NOT EXISTS ${TABLE_NAME} (
-        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-        name VARCHAR(100) NOT NULL,
-        geometry_json LONGTEXT NOT NULL,
-        alert_json LONGTEXT NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        PRIMARY KEY (id),
-        KEY idx_radar_kml_areas_updated (updated_at)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `).catch(error => {
+    schemaPromise = (async () => {
+      const pool = getDatabasePool();
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ${TABLE_NAME} (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+          name VARCHAR(100) NOT NULL,
+          geometry_json LONGTEXT NOT NULL,
+          alert_json LONGTEXT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (id),
+          KEY idx_radar_kml_areas_updated (updated_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+      const alertColumn = await pool.query(`SHOW COLUMNS FROM ${TABLE_NAME} LIKE 'alert_json'`);
+      if (!alertColumn.length) {
+        await pool.query(`ALTER TABLE ${TABLE_NAME} ADD COLUMN alert_json LONGTEXT NULL AFTER geometry_json`);
+      }
+    })().catch(error => {
       schemaPromise = null;
       throw error;
     });
@@ -72,11 +79,12 @@ function validateGeometry(geometry) {
 function normalizeAlert(alert) {
   if (alert == null) return null;
   if (typeof alert !== 'object' || Array.isArray(alert)) throw new KmlAreaError(400, 'Os dados do alerta são inválidos.');
-  const allowedKeys = ['level', 'category', 'event', 'location', 'startTime', 'startValue', 'endTime', 'endDateTime'];
+  const allowedKeys = ['level', 'category', 'event', 'location', 'startTime', 'startValue', 'endTime', 'endDateTime', 'message'];
   const normalized = {};
   for (const key of allowedKeys) {
     if (alert[key] === undefined || alert[key] === null) continue;
-    if (typeof alert[key] !== 'string' || alert[key].length > 500) throw new KmlAreaError(400, `O campo ${key} do alerta é inválido.`);
+    const maxLength = key === 'message' ? 8_000 : 500;
+    if (typeof alert[key] !== 'string' || alert[key].length > maxLength) throw new KmlAreaError(400, `O campo ${key} do alerta é inválido.`);
     normalized[key] = alert[key];
   }
   const serialized = JSON.stringify(normalized);

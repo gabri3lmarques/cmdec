@@ -27,7 +27,7 @@ Os arquivos ficam em `data/radars/chapeco` e `data/radars/poa` por padrão. Conf
 
 Configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` no `.env` local ou no painel de variáveis do deploy. O host/porta padrão deste ambiente é `srv806.hstgr.io:3306`; preencha o nome do banco, usuário e senha com os valores fornecidos pelo provedor. Não versione nem envie os segredos no chat.
 
-As áreas KML são armazenadas na tabela `radar_kml_areas`, criada automaticamente na primeira chamada à API de áreas. A geometria, o nome e os dados de alerta são persistidos quando criados ou alterados.
+As áreas KML são armazenadas na tabela `radar_kml_areas`, criada automaticamente na primeira chamada à API de áreas. A geometria, o nome, os campos do alerta e o texto gerado são salvos juntos. Reabra o alerta pelo botão contextual da área para editar os dados e salvar a versão atualizada. Em bancos que já tinham a tabela sem a coluna `alert_json`, a API adiciona a coluna automaticamente.
 
 Teste a conexão com uma consulta somente de leitura (`SELECT 1`):
 

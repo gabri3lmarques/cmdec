@@ -14,7 +14,7 @@
     button, input, select { font: inherit; }
     #map { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; background: #dce3e8; }
     .tool-panel { position: fixed; z-index: 500; top: 18px; bottom: 18px; left: 18px; display: flex; flex-direction: column; width: 360px; overflow: hidden; border: 1px solid rgba(255,255,255,.65); border-radius: 22px; background: rgba(18, 25, 34, .9); box-shadow: 0 24px 70px rgba(14, 24, 36, .28), 0 2px 8px rgba(14,24,36,.16); backdrop-filter: blur(24px) saturate(135%); -webkit-backdrop-filter: blur(24px) saturate(135%); }
-    .panel-header { display: flex; align-items: center; gap: 12px; padding: 19px 20px 17px; border-bottom: 1px solid rgba(255,255,255,.09); }
+    .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 19px 20px 17px; border-bottom: 1px solid rgba(255,255,255,.09); }
     .brand-mark { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid rgba(105,211,232,.25); border-radius: 12px; background: linear-gradient(145deg, rgba(53,190,213,.24), rgba(46,120,189,.12)); color: #72d6e5; }
     .brand-copy { min-width: 0; flex: 1; }
     .eyebrow { margin: 0 0 3px; color: #76d2df; font-size: .64rem; font-weight: 750; letter-spacing: .15em; text-transform: uppercase; }
@@ -50,6 +50,8 @@
     .radar-card .foot { grid-column: 1 / -1; margin-top: 0; }
     .radar-opacity { min-width: 0; }
     .radar-opacity span { color: #a8b6c2; font-size: .7rem; }
+    .state-border-control { display: grid; gap: 7px; margin: 0 0 16px; }
+    .state-border-control span { color: #617990; font-size: .7rem; }
     input[type="range"] { width: 100%; height: 20px; padding: 0; border: 0; background: transparent; accent-color: #58c5d5; box-shadow: none; }
     .kml-panel { margin: 0 0 18px; padding: 13px; border: 1px solid rgba(255,255,255,.1); border-radius: 15px; background: rgba(255,255,255,.045); }
     .kml-hint { margin: 0 0 12px; color: #9aaab8; font-size: .7rem; line-height: 1.5; }
@@ -436,6 +438,27 @@
     .radar-update-toast[hidden] { display: none; }
     .radar-update-toast-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #007aff; }
     @keyframes radar-update-toast-in { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: translateX(0); } }
+    .panel-header .icon-link, .panel-header .logout-button {
+      border: 1px solid #aeb6be;
+      background: linear-gradient(180deg, #f4f5f6 0%, #e3e6e8 52%, #d2d6da 100%);
+      color: #34485b;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 2px rgba(86,98,109,.1), 0 1px 2px rgba(20,31,42,.12);
+      text-shadow: 0 1px rgba(255,255,255,.7);
+      transition: transform .12s ease, box-shadow .12s ease, background .12s ease;
+    }
+    .panel-header .icon-link:hover, .panel-header .logout-button:hover {
+      border-color: #9da8b1;
+      background: linear-gradient(180deg, #fafbfb 0%, #e8ebed 100%);
+      color: #1f3d59;
+    }
+    .panel-header .icon-link:active, .panel-header .logout-button:active {
+      transform: translateY(1px);
+      box-shadow: inset 0 1px 2px rgba(51,64,77,.14), 0 1px 1px rgba(20,31,42,.1);
+    }
+    .panel-header .icon-link:focus-visible, .panel-header .logout-button:focus-visible {
+      outline: 2px solid #4d9be2;
+      outline-offset: 3px;
+    }
     @media (max-width: 640px) {
       .notification-toggle { top: 12px; right: 21px; }
       .panel-header { padding-right: 50px; }
@@ -448,8 +471,6 @@
   <div id="map" aria-label="Mapa com as camadas georreferenciadas dos radares"></div>
   <aside class="tool-panel" aria-label="Ferramentas do radar">
     <header class="panel-header">
-      <div class="brand-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.3" opacity=".7"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.1" opacity=".7"/><path d="M12 12 18.8 6.3M12 12v-8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>
-      <div class="brand-copy"><p class="eyebrow">Monitoramento meteorológico</p><h1>Radar em tempo real</h1></div>
       <a class="icon-link" href="/wiki" aria-label="Abrir documentação técnica" title="Documentação técnica"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M9.7 9a2.4 2.4 0 1 1 4.2 1.6c-1.1 1-1.9 1.4-1.9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg></a>
       <button id="logout-button" class="logout-button" type="button">Sair</button>
     </header>
@@ -462,6 +483,7 @@
         <div class="radar-source"><div class="radar-source-head"><label><input id="show-poa" type="checkbox" checked> Porto Alegre (POA)</label><button id="loop-poa" class="loop-button" type="button" aria-pressed="false">▶ Loop · 1 s</button></div><select id="file-poa" aria-label="Volume de Porto Alegre"></select></div>
     </fieldset>
       <div id="radar-details" class="radar-details" aria-live="polite"></div>
+      <label class="radar-opacity state-border-control" for="rs-border-opacity"><span id="rs-border-opacity-label">Opacidade da borda · 80%</span><input id="rs-border-opacity" type="range" min="0" max="100" step="5" value="80" aria-label="Opacidade da borda do Rio Grande do Sul"></label>
       <div class="section-heading"><span>Áreas de atenção</span><span id="kml-count" class="section-kicker">0 áreas</span></div>
       <section class="kml-panel" aria-label="Desenho e exportação de KML">
         <p class="kml-hint">Use a ferramenta de polígono no canto superior direito. Ao passar o mouse ou tocar numa área, surgem ações para excluir, editar ou criar um alerta.</p>
@@ -503,7 +525,7 @@
         <label>Vigência final<input id="alert-end-time" type="datetime-local"></label>
       </div>
       <label for="alert-message">Texto do alerta<textarea id="alert-message" readonly placeholder="Configure os campos e gere o texto do alerta."></textarea></label>
-      <div class="alert-dialog-actions"><button id="alert-generate" class="primary" type="button">Gerar texto</button><button id="alert-copy" type="button" disabled>Copiar mensagem</button></div>
+      <div class="alert-dialog-actions"><button id="alert-generate" class="primary" type="button">Gerar e salvar alerta</button><button id="alert-copy" type="button" disabled>Copiar mensagem</button></div>
       <p id="alert-copy-status" role="status"></p>
     </div>
   </dialog>
@@ -739,9 +761,37 @@
     map.createPane('radarPane');
     map.getPane('radarPane').style.zIndex = 450;
     map.getPane('radarPane').style.pointerEvents = 'none';
+    map.createPane('stateBoundaryPane');
+    map.getPane('stateBoundaryPane').style.zIndex = 470;
     map.createPane('drawingPane');
     map.getPane('drawingPane').style.zIndex = 520;
     const editableAreas = L.featureGroup().addTo(map);
+    const rsBorderOpacity = document.getElementById('rs-border-opacity');
+    const rsBorderOpacityLabel = document.getElementById('rs-border-opacity-label');
+    let rsBoundaryLayer = null;
+    rsBorderOpacity.addEventListener('input', () => {
+      const opacity = Number(rsBorderOpacity.value) / 100;
+      rsBorderOpacityLabel.textContent = `Opacidade da borda · ${rsBorderOpacity.value}%`;
+      rsBoundaryLayer?.setStyle({ opacity });
+    });
+    fetch('https://cdn.jsdelivr.net/gh/henriquemalvar/br-geojson@main/dist/estados.geojson')
+      .then(response => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then(geojson => {
+        const state = {
+          type: 'FeatureCollection',
+          features: geojson.features.filter(feature => feature.properties?.sigla === 'RS')
+        };
+        if (!state.features.length) throw new Error('Limite do RS não encontrado');
+        rsBoundaryLayer = L.geoJSON(state, {
+          pane: 'stateBoundaryPane',
+          attribution: 'Limite estadual: IBGE, via br-geojson',
+          style: () => ({ color: '#007aff', weight: 3, opacity: Number(rsBorderOpacity.value) / 100, fillOpacity: 0 })
+        }).addTo(map);
+      })
+      .catch(error => console.warn('Não foi possível carregar o limite do Rio Grande do Sul:', error));
     const kmlDrawStyle = { pane: 'drawingPane', color: '#f28c00', weight: 2, opacity: 1, fillColor: '#d49696', fillOpacity: 0 };
     const kmlEditStyle = { ...kmlDrawStyle, color: '#007aff', fillColor: '#007aff' };
     function getKmlAreaStyle(layer) {
@@ -1463,7 +1513,9 @@
     function openKmlAlertDialog(layer) {
       activeAlertLayer = layer;
       const settings = layer.kmlAlert || {};
-      alertDialogTitle.textContent = 'Criar alerta';
+      const editing = Boolean(layer.kmlAlert);
+      alertDialogTitle.textContent = editing ? 'Editar alerta' : 'Criar alerta';
+      alertGenerateButton.textContent = editing ? 'Salvar alterações' : 'Gerar e salvar alerta';
       alertDialogArea.textContent = layer.kmlName || 'Área desenhada';
       alertLevelSelect.value = settings.level || 'laranja';
       alertCategorySelect.value = settings.category || (alertLevelSelect.value === 'amarelo'
@@ -1477,11 +1529,21 @@
       const now = new Date();
       alertStartTimeInput.value = settings.startValue || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       alertEndTimeInput.value = settings.endDateTime || '';
-      alertMessage.value = '';
-      alertCopyButton.disabled = true;
-      alertCopyStatus.textContent = '';
+      alertMessage.value = settings.message || '';
+      alertCopyButton.disabled = !settings.message;
+      alertCopyStatus.textContent = settings.message ? 'Alerta salvo. Edite os campos e salve novamente para atualizar.' : '';
       alertDialog.showModal();
     }
+
+    function invalidateAlertPreview() {
+      if (!alertDialog.open || !activeAlertLayer) return;
+      alertMessage.value = '';
+      alertCopyButton.disabled = true;
+      alertCopyStatus.textContent = 'Os campos mudaram. Gere novamente para salvar a versão atualizada.';
+    }
+
+    [alertLevelSelect, alertCategorySelect, alertEventSelect, alertLocationInput, alertStartTimeInput, alertEndTimeInput]
+      .forEach(input => input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', invalidateAlertPreview));
 
     function buildKmlAlertMessage(layer) {
       const level = KML_ALERT_LEVELS.find(item => item.value === alertLevelSelect.value) || KML_ALERT_LEVELS[1];
@@ -1518,11 +1580,12 @@
         startTime: formatAlertTime(alertStartTimeInput.value, ''),
         startValue: alertStartTimeInput.value,
         endTime: formatAlertTime(endDateTime.slice(11, 16), ''),
-        endDateTime
+        endDateTime,
+        message: buildKmlAlertMessage(activeAlertLayer)
       };
       activeAlertLayer.setStyle({ color: level.color });
       void persistKmlArea(activeAlertLayer).catch(showKmlPersistenceError);
-      alertMessage.value = buildKmlAlertMessage(activeAlertLayer);
+      alertMessage.value = activeAlertLayer.kmlAlert.message;
       alertCopyButton.disabled = false;
       alertCopyStatus.textContent = 'Texto gerado. Revise antes de copiar ou enviar.';
     }
@@ -1705,7 +1768,8 @@
       const values = [
         ['nivel_alerta', alert.level], ['categoria_evento', alert.category],
         ['evento_monitorado', alert.event], ['local_alerta', alert.location],
-        ['horario', alert.startTime], ['vigencia_final', alert.endDateTime || alert.endTime]
+        ['horario', alert.startTime], ['vigencia_final', alert.endDateTime || alert.endTime],
+        ['mensagem_alerta', alert.message]
       ].filter(([, value]) => value);
       return `<ExtendedData>${values.map(([key, value]) => `<Data name="${key}"><value>${xmlEscape(value)}</value></Data>`).join('')}</ExtendedData>`;
     }
