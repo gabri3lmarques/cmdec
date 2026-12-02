@@ -45,7 +45,10 @@ const nativeFetch = window.fetch.bind(window);
     });
     map.on(L.Draw.Event.EDITED, event => {
       event.layers.eachLayer(layer => scheduleKmlAreaSave(layer));
-      editableAreas.eachLayer(layer => layer.kmlDeleteMarker?.setLatLng(layer.getBounds().getCenter()));
+      editableAreas.eachLayer(layer => {
+        layer.kmlDeleteMarker?.setLatLng(layer.getBounds().getCenter());
+        syncKmlAlertMarker(layer);
+      });
       renderKmlAreaList();
     });
     map.on(L.Draw.Event.DELETED, renderKmlAreaList);
@@ -663,29 +666,66 @@ const nativeFetch = window.fetch.bind(window);
       status.textContent = labels.length ? `Radares visíveis: ${labels.join(' + ')}` : 'Nenhum radar selecionado no mapa.';
     }
 
+    function createKmlContextIcon(layer) {
+      const hasAlert = Boolean(layer.kmlAlert);
+      const alertActions = hasAlert
+        ? '<button class="kml-context-button alert-edit" type="button" data-kml-action="edit-alert" aria-label="Editar alerta"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="kml-context-button alert-view" type="button" data-kml-action="view-alert" aria-label="Ver alerta"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.5" stroke="currentColor" stroke-width="1.7"/></svg></button>'
+        : '<button class="kml-context-button alert" type="button" data-kml-action="create-alert" aria-label="Criar alerta para esta \u00e1rea"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 3v5m-2.5-2.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>';
+      const width = hasAlert ? 184 : 140;
+      return L.divIcon({
+        className: 'kml-delete-marker', iconSize: [width, 44], iconAnchor: [width / 2, 22],
+        html: '<div class="kml-context-actions" role="group" aria-label="A\u00e7\u00f5es da \u00e1rea">' +
+          '<button class="kml-context-button delete" type="button" data-kml-action="delete" aria-label="Excluir \u00e1rea"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+          '<button class="kml-context-button edit" type="button" data-kml-action="edit" aria-label="Editar pol\u00edgono" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' + alertActions + '</div>'
+      });
+    }
+
+    function syncKmlAlertMarker(layer) {
+      if (!layer.kmlAlert) {
+        if (layer.kmlAlertMarker && map.hasLayer(layer.kmlAlertMarker)) map.removeLayer(layer.kmlAlertMarker);
+        layer.kmlAlertMarker = null;
+        return;
+      }
+      const level = layer.kmlAlert.level || 'laranja';
+      const icon = L.divIcon({
+        className: 'kml-alert-marker-icon level-' + level,
+        iconSize: [42, 42], iconAnchor: [21, 21],
+        html: '<span class="kml-alert-siren" role="img" aria-label="Esta \u00e1rea possui um alerta">&#128680;</span>'
+      });
+      const center = typeof layer.getCenter === 'function' ? layer.getCenter() : layer.getBounds().getCenter();
+      if (layer.kmlAlertMarker) {
+        layer.kmlAlertMarker.setLatLng(center);
+        layer.kmlAlertMarker.setIcon(icon);
+      } else {
+        layer.kmlAlertMarker = L.marker(center, { icon, pane: 'markerPane', interactive: false, keyboard: false, zIndexOffset: 1300 }).addTo(map);
+      }
+    }
+
     function attachKmlDeleteHandle(layer) {
       let hideTimer = null;
-      const icon = L.divIcon({
-        className: 'kml-delete-marker',
-        iconSize: [140, 44],
-        iconAnchor: [70, 22],
-        html: '<div class="kml-context-actions" role="group" aria-label="Ações da área"><button class="kml-context-button delete" type="button" data-kml-action="delete" aria-label="Excluir área" title="Excluir área"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="kml-context-button edit" type="button" data-kml-action="edit" aria-label="Editar polígono" title="Editar polígono" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="kml-context-button alert" type="button" data-kml-action="alert" aria-label="Criar alerta para esta área" title="Criar alerta"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 3v5m-2.5-2.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>'
-      });
-      const deleteMarker = L.marker(layer.getBounds().getCenter(), { icon, keyboard: true, zIndexOffset: 1500 });
-      deleteMarker.on('add', () => {
-        const actionLabels = { delete: 'Excluir', edit: 'Editar', alert: 'Criar alerta' };
+      const deleteMarker = L.marker(layer.getBounds().getCenter(), { icon: createKmlContextIcon(layer), keyboard: true, zIndexOffset: 1500 });
+      const syncActionLabels = () => {
+        const actionLabels = layer.kmlAlert
+          ? { delete: 'Excluir \u00e1rea', edit: 'Editar pol\u00edgono', 'edit-alert': 'Editar alerta', 'view-alert': 'Ver alerta' }
+          : { delete: 'Excluir \u00e1rea', edit: 'Editar pol\u00edgono', 'create-alert': 'Criar alerta' };
         for (const [action, label] of Object.entries(actionLabels)) {
-          const button = deleteMarker.getElement()?.querySelector(`[data-kml-action="${action}"]`);
+          const button = deleteMarker.getElement()?.querySelector('[data-kml-action="' + action + '"]');
           button?.removeAttribute('title');
           button?.setAttribute('data-tooltip', label);
         }
-      });
+      };
+      deleteMarker.on('add', syncActionLabels);
+      layer.kmlRefreshContextActions = () => {
+        deleteMarker.setIcon(createKmlContextIcon(layer));
+        syncActionLabels();
+      };
       layer.kmlDeleteMarker = deleteMarker;
       const show = () => {
         if (hideTimer) clearTimeout(hideTimer);
         hideTimer = null;
         deleteMarker.setLatLng(layer.getBounds().getCenter());
         if (!map.hasLayer(deleteMarker)) deleteMarker.addTo(map);
+        syncActionLabels();
         deleteMarker.getElement()?.querySelector('[data-kml-action="edit"]')?.setAttribute('aria-pressed', String(Boolean(layer.kmlEditing)));
       };
       const scheduleHide = () => {
@@ -704,13 +744,16 @@ const nativeFetch = window.fetch.bind(window);
         if (target.dataset.kmlAction === 'delete') {
           void deleteKmlArea(layer).then(renderKmlAreaList).catch(showKmlPersistenceError);
         } else if (target.dataset.kmlAction === 'edit') toggleKmlPolygonEditing(layer);
-        else if (target.dataset.kmlAction === 'alert') openKmlAlertDialog(layer);
+        else if (target.dataset.kmlAction === 'create-alert') openKmlAlertDialog(layer, 'create');
+        else if (target.dataset.kmlAction === 'edit-alert') openKmlAlertDialog(layer, 'edit');
+        else if (target.dataset.kmlAction === 'view-alert') openKmlAlertDialog(layer, 'view');
       });
       layer.on('mouseover', show);
       layer.on('mouseout', scheduleHide);
       layer.on('click', show);
       layer.on('edit', () => {
         deleteMarker.setLatLng(layer.getBounds().getCenter());
+        syncKmlAlertMarker(layer);
         renderKmlAreaList();
         scheduleKmlAreaSave(layer);
       });
@@ -719,7 +762,9 @@ const nativeFetch = window.fetch.bind(window);
         layer.editing?.disable();
         layer.kmlEditing = false;
         if (map.hasLayer(deleteMarker)) map.removeLayer(deleteMarker);
+        if (layer.kmlAlertMarker && map.hasLayer(layer.kmlAlertMarker)) map.removeLayer(layer.kmlAlertMarker);
       });
+      syncKmlAlertMarker(layer);
     }
 
     function toggleKmlPolygonEditing(layer) {
@@ -777,11 +822,12 @@ const nativeFetch = window.fetch.bind(window);
       return `${hours}h${minutes}`;
     }
 
-    function openKmlAlertDialog(layer) {
+    function openKmlAlertDialog(layer, mode = 'create') {
       activeAlertLayer = layer;
       activeAlertDraft = null;
       const settings = layer.kmlAlert || {};
-      const editing = Boolean(layer.kmlAlert);
+      const editing = mode === 'edit';
+      const viewOnly = mode === 'view';
       alertSaveButton.disabled = true;
       alertGenerateButton.textContent = editing ? 'Salvar alterações' : 'Gerar e salvar alerta';
       alertLevelSelect.value = settings.level || 'laranja';
@@ -795,10 +841,10 @@ const nativeFetch = window.fetch.bind(window);
       alertEndTimeInput.value = settings.endDateTime || '';
       alertMessage.value = settings.message || '';
       alertCopyButton.disabled = !settings.message;
-      alertCopyStatus.textContent = settings.message ? 'Alerta salvo. Edite os campos e salve novamente para atualizar.' : '';
+      alertCopyStatus.textContent = viewOnly ? 'Visualização somente leitura.' : settings.message ? 'Alerta salvo. Edite os campos e salve novamente para atualizar.' : '';
       alertDialogIsOpen = true;
       window.dispatchEvent(new CustomEvent('radar-alert-dialog-open', {
-        detail: { editing, area: layer.kmlName || 'Área desenhada' }
+        detail: { editing, viewOnly, area: layer.kmlName || 'Área desenhada' }
       }));
     }
 
@@ -878,6 +924,8 @@ const nativeFetch = window.fetch.bind(window);
       alertCopyStatus.textContent = 'Salvando o alerta…';
       try {
         await persistKmlArea(layer);
+        syncKmlAlertMarker(layer);
+        layer.kmlRefreshContextActions?.();
         renderKmlAreaList();
         alertCopyStatus.textContent = 'Alerta salvo.';
         showAlertSaveSuccess(updatingExistingAlert);

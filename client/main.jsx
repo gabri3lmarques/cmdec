@@ -88,10 +88,10 @@ function IconButton({ children, label, ...props }) {
   return <button className="icon-button" type="button" aria-label={label} title={label} {...props}>{children}</button>;
 }
 
-function RadixSelect({ value, options, onValueChange, label, placeholder }) {
+function RadixSelect({ value, options, onValueChange, label, placeholder, triggerClassName = '' }) {
   return (
     <Select.Root value={value == null ? '' : String(value)} onValueChange={onValueChange}>
-      <Select.Trigger className="radix-select-trigger" aria-label={label}>
+      <Select.Trigger className={`radix-select-trigger${triggerClassName ? ` ${triggerClassName}` : ''}`} aria-label={label}>
         <Select.Value placeholder={placeholder} />
         <Select.Icon><ChevronDown size={15} aria-hidden="true" /></Select.Icon>
       </Select.Trigger>
@@ -99,7 +99,7 @@ function RadixSelect({ value, options, onValueChange, label, placeholder }) {
         <Select.Content className="radix-select-content" position="popper" sideOffset={6}>
           <Select.Viewport>
             {options.map(option => (
-              <Select.Item className="radix-select-item" key={option.value} value={String(option.value)}>
+              <Select.Item className={`radix-select-item${option.className ? ` ${option.className}` : ''}`} key={option.value} value={String(option.value)}>
                 <Select.ItemText>{option.label}</Select.ItemText>
                 <Select.ItemIndicator><Check size={14} aria-hidden="true" /></Select.ItemIndicator>
               </Select.Item>
@@ -278,7 +278,20 @@ function KmlAreas() {
 }
 
 function AlertSelect({ id, label, value, options, onChange }) {
-  return <label className="dialog-field"><span>{label}</span><RadixSelect value={value} options={options} label={label} onValueChange={next => { onChange(next); const native = document.getElementById(id); native.value = next; native.dispatchEvent(new Event('change', { bubbles: true })); }} /></label>;
+  const isAlertLevel = id === 'alert-level';
+  const selectOptions = isAlertLevel ? options.map(option => ({ ...option, className: `alert-level-option level-${option.value}` })) : options;
+  return <label className="dialog-field"><span>{label}</span><RadixSelect value={value} options={selectOptions} label={label} triggerClassName={isAlertLevel ? `alert-level-select level-${value}` : ''} onValueChange={next => { onChange(next); const native = document.getElementById(id); native.value = next; native.dispatchEvent(new Event('change', { bubbles: true })); }} /></label>;
+}
+
+function AlertReadOnlyField({ label, children, className = '' }) {
+  return <div className={`dialog-field alert-readonly-field${className ? ` ${className}` : ''}`}><span>{label}</span><div className="alert-readonly-value">{children || '—'}</div></div>;
+}
+
+function formatAlertDateTime(value) {
+  if (!value) return '—';
+  const [date, time] = value.split('T');
+  const formattedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split('-').reverse().join('/') : date;
+  return time ? `${formattedDate} às ${time}` : formattedDate;
 }
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({ value: String(hour).padStart(2, '0'), label: String(hour).padStart(2, '0') }));
@@ -437,7 +450,7 @@ function AlertDialog() {
       startValue: document.getElementById('alert-start-time')?.value || '',
       endDateTime: document.getElementById('alert-end-time')?.value || '',
       message: document.getElementById('alert-message')?.value || '',
-      editing: Boolean(data.editing), area: data.area || ''
+      editing: Boolean(data.editing), viewOnly: Boolean(data.viewOnly), area: data.area || ''
     });
     setCopyDisabled(Boolean(document.getElementById('alert-copy')?.disabled));
     setSaveDisabled(Boolean(document.getElementById('alert-save')?.disabled));
@@ -511,7 +524,23 @@ function AlertDialog() {
           </>
           ) : (
           <>
-          <div className="dialog-heading"><div><span className="eyebrow">ÁREA DE ATENÇÃO</span><Dialog.Title>{values.editing ? 'Editar alerta' : 'Novo alerta'}</Dialog.Title><Dialog.Description>{values.area || 'Configure as informações e gere a mensagem de alerta.'}</Dialog.Description></div><Dialog.Close className="icon-button" aria-label="Fechar"><X size={17} /></Dialog.Close></div>
+          <div className="dialog-heading"><div><span className="eyebrow">ÁREA DE ATENÇÃO</span><Dialog.Title>{values.viewOnly ? 'Visualizar alerta' : values.editing ? 'Editar alerta' : 'Novo alerta'}</Dialog.Title><Dialog.Description>{values.viewOnly ? 'Informações salvas para esta área.' : values.area || 'Configure as informações e gere a mensagem de alerta.'}</Dialog.Description></div><Dialog.Close className="icon-button" aria-label="Fechar"><X size={17} /></Dialog.Close></div>
+          {values.viewOnly ? (
+          <div className="alert-dialog-form-body alert-view-body">
+          <div className="alert-form-grid">
+            <AlertReadOnlyField label="Nível do alerta">{ALERT_LEVELS.find(level => level.value === values.level)?.label}</AlertReadOnlyField>
+            <AlertReadOnlyField label="Categoria do evento">{values.category}</AlertReadOnlyField>
+            <AlertReadOnlyField label="Evento monitorado">{values.event}</AlertReadOnlyField>
+            <AlertReadOnlyField label="Município ou região">{values.location}</AlertReadOnlyField>
+            <AlertReadOnlyField label="Hora inicial">{values.startValue}</AlertReadOnlyField>
+            <AlertReadOnlyField label="Vigência final">{formatAlertDateTime(values.endDateTime)}</AlertReadOnlyField>
+          </div>
+          <AlertReadOnlyField label="Texto do alerta" className="alert-readonly-message-field">{values.message}</AlertReadOnlyField>
+          <LegacyText id="alert-copy-status" className="dialog-status" />
+          <div className="button-row dialog-actions"><button className="button button-subtle" type="button" disabled={copyDisabled} onClick={() => document.getElementById('alert-copy')?.click()}><Copy size={14} />Copiar mensagem</button></div>
+          </div>
+          ) : (
+          <div className="alert-dialog-form-body">
           <div className="alert-form-grid">
             <AlertSelect id="alert-level" label="Nível do alerta" value={values.level} options={ALERT_LEVELS} onChange={value => setValues(current => ({ ...current, level: value }))} />
             <AlertSelect id="alert-category" label="Categoria do evento" value={values.category} options={ALERT_CATEGORIES.map(item => ({ value: item, label: item }))} onChange={value => setValues(current => ({ ...current, category: value }))} />
@@ -527,6 +556,8 @@ function AlertDialog() {
             <button className="button button-primary" type="button" disabled={!generated || saveDisabled} onClick={() => document.getElementById('alert-save')?.click()}><Check size={15} />{values.editing ? 'Salvar alterações' : 'Salvar alerta'}</button>
             <button className="button button-subtle" type="button" disabled={copyDisabled} onClick={() => document.getElementById('alert-copy')?.click()}><Copy size={14} />Copiar</button>
           </div>
+          </div>
+          )}
           </>
           )}
         </Dialog.Content>
