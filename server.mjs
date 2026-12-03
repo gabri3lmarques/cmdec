@@ -190,6 +190,10 @@ const server = createServer((request, response) => {
     return void sendAppIndex(response);
   }
 
+  if ((request.method === 'GET' || request.method === 'HEAD') && pathname.startsWith('/assets/')) {
+    return void sendBuiltAsset(response, pathname);
+  }
+
   if (!hasValidSession(request)) {
     if (pathname.startsWith('/api/')) {
       sendJson(response, 401, { error: 'Sessão expirada. Entre novamente.' });
