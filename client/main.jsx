@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, motion } from 'motion/react';
 import { AnimateUIProvider } from '@animate-ui/react/provider';
@@ -8,9 +8,10 @@ import { Select } from '@animate-ui/react/primitives/radix-ui/select';
 import { Slider } from '@animate-ui/react/primitives/radix-ui/slider';
 import { Switch } from '@animate-ui/react/primitives/radix-ui/switch';
 import { Accordion } from '@animate-ui/react/primitives/radix-ui/accordion';
+import { ContextMenu } from '@animate-ui/react/primitives/radix-ui/context-menu';
 import { DayPicker } from '@daypicker/react';
 import { ptBR } from '@daypicker/react/locale/pt-BR';
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CloudRain, Clock3, Copy, Download, FileUp, Layers3, MapPinned, Minus, Pause, Play, Plus, Radio, Trash2, Waves, X, Bell } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CloudRain, Clock3, Copy, Download, Eye, Layers3, MapPinned, Minus, Pause, Pencil, Play, Plus, Radio, Trash2, Waves, X, Bell } from 'lucide-react';
 import '@daypicker/react/style.css';
 import './design.css';
 
@@ -20,8 +21,10 @@ const ALERT_LEVELS = [
   { value: 'vermelho', label: 'Vermelho' }
 ];
 const ALERT_CATEGORIES = [
-  'Tempestade Local/Convectiva - Granizo', 'Tempestade Local/Convectiva - Vendaval',
-  'Vendaval', 'Chuvas Intensas'
+  { value: 'Tempestade Local/Convectiva - Vendaval', label: '🌧️💨 Tempestade - vendaval' },
+  { value: 'Tempestade Local/Convectiva - Granizo', label: '🌧️🧊 Tempestade - granizo' },
+  { value: 'Vendaval', label: '💨 Vendaval' },
+  { value: 'Chuvas Intensas', label: '🌧️ Chuvas intensas' }
 ];
 const ALERT_EVENTS = [
   'tempestade c/ granizo e vento', 'tempestade c/ vento e granizo', 'chuva, granizo e vento',
@@ -40,7 +43,6 @@ function LegacyBridge() {
 
   return (
     <div className="legacy-bridge" aria-hidden="true">
-      <input id="file" type="file" accept=".vol,.h5,.hdf5,application/octet-stream" />
       <input id="show-chapeco" type="checkbox" defaultChecked />
       <select id="file-chapeco"><option value="auto:chapeco">Mais recente</option></select>
       <button id="loop-chapeco" type="button" />
@@ -56,7 +58,7 @@ function LegacyBridge() {
       <button id="alert-save" type="button" disabled />
       <button id="alert-copy" type="button" />
       <select id="alert-level">{ALERT_LEVELS.map(level => <option key={level.value} value={level.value}>{level.label}</option>)}</select>
-      <select id="alert-category">{ALERT_CATEGORIES.map(item => <option key={item} value={item}>{item}</option>)}</select>
+      <select id="alert-category">{ALERT_CATEGORIES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
       <select id="alert-event">{ALERT_EVENTS.map(item => <option key={item} value={item}>{item}</option>)}</select>
       <input id="alert-location" />
       <input id="alert-start-time" />
@@ -267,7 +269,6 @@ function RadarCard({ card }) {
       <label className="control-field"><span className="field-label">Campo</span><RadixSelect label={`Campo do radar ${card.label}`} value={card.selectedField} options={fields} onValueChange={value => send('field', value)} /></label>
       <label className="control-field"><span className="field-label">Elevação</span><RadixSelect label={`Elevação do radar ${card.label}`} value={card.selectedElevation} options={elevations} onValueChange={value => send('elevation', value)} /></label>
       <RadarOpacitySlider card={card} value={opacity} onChange={next => { setOpacity(next); send('opacity', next); }} />
-      {card.key === 'manual' && <label className="switch-row"><span>Mostrar arquivo local</span><Switch.Root className="radix-switch" checked={card.visible} onCheckedChange={value => send('visibility', value)}><Switch.Thumb className="radix-switch-thumb" /></Switch.Root></label>}
       <span className="radar-card-info">{card.info}</span>
     </article>
   );
@@ -282,12 +283,10 @@ function RadarControls({ sourceOptions, sourceSelection, sourceVisibility, loops
   }, []);
   if (!cards.length) return <div className="empty-radars"><span className="loading-orbit" />Aguardando os primeiros volumes</div>;
   const getCard = source => cards.find(card => card.key === source);
-  const localCard = cards.find(card => card.key === 'manual');
   return (
     <Accordion.Root type="multiple" className="radar-accordion-list">
       <SourceCard source="chapeco" label={'Chapec\u00f3'} color="#38bdf8" options={sourceOptions.chapeco.length ? sourceOptions.chapeco : [{ value: 'auto:chapeco', label: 'Mais recente \u00b7 autom\u00e1tico' }]} selected={sourceSelection.chapeco} visible={sourceVisibility.chapeco} looping={loops.chapeco} card={getCard('chapeco')} onVisible={value => onVisible('chapeco', value)} onSelect={value => onSelect('chapeco', value)} onLoop={() => onLoop('chapeco')} />
       <SourceCard source="poa" label="Porto Alegre" color="#a78bfa" options={sourceOptions.poa.length ? sourceOptions.poa : [{ value: 'auto:poa', label: 'Mais recente \u00b7 autom\u00e1tico' }]} selected={sourceSelection.poa} visible={sourceVisibility.poa} looping={loops.poa} card={getCard('poa')} onVisible={value => onVisible('poa', value)} onSelect={value => onSelect('poa', value)} onLoop={() => onLoop('poa')} />
-      {localCard && <Accordion.Item value="manual" className="source-card manual-source-card"><Accordion.Header className="source-accordion-header"><Accordion.Trigger className="source-accordion-trigger"><span className="source-mark"><FileUp size={15} /></span><span className="source-heading"><strong>{localCard.label}</strong><span>Volume carregado localmente</span></span><ChevronDown className="source-accordion-chevron" size={16} aria-hidden="true" /></Accordion.Trigger></Accordion.Header><Accordion.Content className="source-accordion-content"><RadarCard card={localCard} /></Accordion.Content></Accordion.Item>}
     </Accordion.Root>
   );
 }
@@ -368,11 +367,33 @@ function Notifications() {
 function KmlAreas() {
   const [areas, setAreas] = useState([]);
   const [documentName, setDocumentName] = useState('areas_radar');
+  const [hoveredAreaId, setHoveredAreaId] = useState(null);
+  const [activeAreaId, setActiveAreaId] = useState(null);
+  const [editingAreaId, setEditingAreaId] = useState(null);
   useEffect(() => {
     const update = event => setAreas(event.detail || []);
+    const hover = event => setHoveredAreaId(event.detail?.active ? String(event.detail.id ?? event.detail.layer?._leaflet_id) : null);
+    const contextState = event => {
+      const layer = event.detail?.layer;
+      if (!layer) return;
+      const id = String(layer._leaflet_id);
+      setActiveAreaId(event.detail.active ? id : current => current === id ? null : current);
+    };
     window.addEventListener('radar-kml-areas-changed', update);
-    return () => window.removeEventListener('radar-kml-areas-changed', update);
+    window.addEventListener('radar-kml-area-hover', hover);
+    window.addEventListener('radar-kml-context-state', contextState);
+    return () => {
+      window.removeEventListener('radar-kml-areas-changed', update);
+      window.removeEventListener('radar-kml-area-hover', hover);
+      window.removeEventListener('radar-kml-context-state', contextState);
+    };
   }, []);
+  const setAreaHover = (area, active) => {
+    const id = String(area.id);
+    setHoveredAreaId(current => active ? id : current === id ? null : current);
+    window.dispatchEvent(new CustomEvent('radar-kml-area-hover', { detail: { layer: area.layer, id, active } }));
+  };
+  const openAreaMenu = area => window.dispatchEvent(new CustomEvent('radar-kml-context-open', { detail: { layer: area.layer } }));
   return (
     <section className="section-block areas-section">
       <Accordion.Root type="single" collapsible className="areas-accordion">
@@ -391,11 +412,12 @@ function KmlAreas() {
             <label className="control-field document-name"><span className="field-label">Nome do arquivo KML</span><input id="kml-document-name" value={documentName} maxLength={80} onChange={event => setDocumentName(event.target.value)} /></label>
             <div className="area-list" aria-live="polite">
               {areas.length === 0 ? <div className="area-empty"><MapPinned size={17} /><span>{'Nenhuma \u00e1rea desenhada'}</span></div> : areas.map((area, index) => (
-                <label className="area-item" key={area.id}>
+                <div className={`area-item${hoveredAreaId === String(area.id) ? ' is-hovered' : ''}${activeAreaId === String(area.id) ? ' is-active' : ''}`} key={area.id} onMouseEnter={() => setAreaHover(area, true)} onMouseLeave={() => setAreaHover(area, false)} onClick={() => openAreaMenu(area)}>
                   <span className="area-index">{String(index + 1).padStart(2, '0')}</span>
-                  <input aria-label={'Nome da \u00e1rea ' + (index + 1)} defaultValue={area.name} onChange={event => window.dispatchEvent(new CustomEvent('radar-kml-rename', { detail: { id: area.id, layer: area.layer, name: event.target.value } }))} onBlur={event => window.dispatchEvent(new CustomEvent('radar-kml-rename-commit', { detail: { layer: area.layer, name: event.target.value } }))} />
+                  {editingAreaId === String(area.id) ? <input aria-label={'Nome da \u00e1rea ' + (index + 1)} autoFocus defaultValue={area.name} onClick={event => event.stopPropagation()} onChange={event => window.dispatchEvent(new CustomEvent('radar-kml-rename', { detail: { id: area.id, layer: area.layer, name: event.target.value } }))} onBlur={event => { window.dispatchEvent(new CustomEvent('radar-kml-rename-commit', { detail: { layer: area.layer, name: event.target.value } })); setEditingAreaId(null); }} /> : <button className="area-name" type="button" onClick={event => { event.stopPropagation(); openAreaMenu(area); }}>{area.name}</button>}
+                  <button className="area-rename" type="button" aria-label={'Renomear \u00e1rea ' + (index + 1)} onClick={event => { event.stopPropagation(); setEditingAreaId(String(area.id)); }}><Pencil size={12} /></button>
                   {area.level && <span className={'alert-chip level-' + area.level}>{area.level}</span>}
-                </label>
+                </div>
               ))}
             </div>
             <div className="persistence-line"><span className="status-dot" /><LegacyText id="kml-persistence-status" fallback="Conectando ao banco de dados\u2026" /></div>
@@ -569,7 +591,7 @@ function AlertSaveCelebration({ phase, updated }) {
 function AlertDialog() {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState({});
-  const [values, setValues] = useState({ level: 'laranja', category: ALERT_CATEGORIES[1], event: ALERT_EVENTS[1], location: '', startValue: '', endDateTime: '', message: '', editing: false, area: '' });
+  const [values, setValues] = useState({ level: 'laranja', category: ALERT_CATEGORIES[0].value, event: ALERT_EVENTS[1], location: '', startValue: '', endDateTime: '', message: '', editing: false, area: '' });
   const [copyDisabled, setCopyDisabled] = useState(true);
   const [saveDisabled, setSaveDisabled] = useState(true);
   const [generated, setGenerated] = useState(false);
@@ -577,7 +599,7 @@ function AlertDialog() {
   const syncFromLegacy = () => {
     setValues({
       level: document.getElementById('alert-level')?.value || 'laranja',
-      category: document.getElementById('alert-category')?.value || ALERT_CATEGORIES[1],
+      category: document.getElementById('alert-category')?.value || ALERT_CATEGORIES[0].value,
       event: document.getElementById('alert-event')?.value || ALERT_EVENTS[1],
       location: document.getElementById('alert-location')?.value || '',
       startValue: document.getElementById('alert-start-time')?.value || '',
@@ -676,7 +698,7 @@ function AlertDialog() {
           <div className="alert-dialog-form-body">
           <div className="alert-form-grid">
             <AlertSelect id="alert-level" label="Nível do alerta" value={values.level} options={ALERT_LEVELS} onChange={value => setValues(current => ({ ...current, level: value }))} />
-            <AlertSelect id="alert-category" label="Categoria do evento" value={values.category} options={ALERT_CATEGORIES.map(item => ({ value: item, label: item }))} onChange={value => setValues(current => ({ ...current, category: value }))} />
+            <AlertSelect id="alert-category" label="Categoria do evento" value={values.category} options={ALERT_CATEGORIES} onChange={value => setValues(current => ({ ...current, category: value }))} />
             <AlertSelect id="alert-event" label="Evento monitorado" value={values.event} options={ALERT_EVENTS.map(item => ({ value: item, label: item }))} onChange={value => setValues(current => ({ ...current, event: value }))} />
             <label className="dialog-field"><span>Município ou região</span><input value={values.location} maxLength={100} onChange={event => updateText('location', 'alert-location', event.target.value)} /></label>
             <TimePickerField label="Hora inicial" value={values.startValue} onChange={value => updateText('startValue', 'alert-start-time', value)} />
@@ -709,8 +731,57 @@ function Header() {
 }
 
 function MapCanvas() {
+  const [contextLayer, setContextLayer] = useState(null);
+  const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const contextLayerRef = useRef(null);
   const zoom = delta => window.dispatchEvent(new CustomEvent('radar-map-zoom', { detail: { delta } }));
-  return <><div id="map" className="map-canvas" aria-label="Mapa com as camadas georreferenciadas dos radares" /><div className="map-zoom-controls"><IconButton label="Aproximar mapa" onClick={() => zoom(1)}><Plus size={16} /></IconButton><IconButton label="Afastar mapa" onClick={() => zoom(-1)}><Minus size={16} /></IconButton></div><aside className="map-legend"><span className="legend-kicker">REFLETIVIDADE</span><div className="legend-scale" /><div className="legend-ticks"><span>60+</span><span>40</span><span>20</span><span>0 dBZ</span></div></aside><div className="map-attribution">© OpenStreetMap contributors</div></>;
+  useEffect(() => {
+    const onContextTarget = event => {
+      const layer = event.detail?.layer || null;
+      if (contextLayerRef.current && contextLayerRef.current !== layer) {
+        window.dispatchEvent(new CustomEvent('radar-kml-context-state', { detail: { layer: contextLayerRef.current, active: false } }));
+      }
+      contextLayerRef.current = layer;
+      setContextLayer(layer);
+    };
+    window.addEventListener('radar-kml-context-target', onContextTarget);
+    return () => window.removeEventListener('radar-kml-context-target', onContextTarget);
+  }, []);
+  const selectContextAction = action => {
+    if (!contextLayer) return;
+    window.dispatchEvent(new CustomEvent('radar-kml-context-action', { detail: { action, layer: contextLayer } }));
+  };
+  const setContextLayerActive = (layer, active) => {
+    if (layer) window.dispatchEvent(new CustomEvent('radar-kml-context-state', { detail: { layer, active } }));
+  };
+  return <><ContextMenu.Root open={contextMenuOpen} onOpenChange={open => {
+    if (open) {
+      if (contextLayerRef.current) {
+        setContextLayerActive(contextLayerRef.current, true);
+        setContextMenuOpen(true);
+      }
+    } else {
+      setContextLayerActive(contextLayerRef.current, false);
+      setContextMenuOpen(false);
+      contextLayerRef.current = null;
+      setContextLayer(null);
+    }
+  }}>
+    <ContextMenu.Trigger asChild><div id="map" className="map-canvas" aria-label="Mapa com as camadas georreferenciadas dos radares" /></ContextMenu.Trigger>
+    <ContextMenu.Portal>
+      <ContextMenu.Content className="kml-context-menu-content" collisionPadding={8}>
+        {contextLayer?.kmlAlert ? <>
+          <ContextMenu.Item className="kml-context-menu-item" onSelect={() => selectContextAction('view-alert')}><Eye size={16} /><span>Ver alerta</span></ContextMenu.Item>
+          <ContextMenu.Item className="kml-context-menu-item" onSelect={() => selectContextAction('edit-alert')}><Pencil size={16} /><span>Editar alerta</span></ContextMenu.Item>
+          <ContextMenu.Separator className="kml-context-menu-separator" />
+        </> : <ContextMenu.Item className="kml-context-menu-item" onSelect={() => selectContextAction('create-alert')}><Bell size={16} /><span>Criar alerta</span></ContextMenu.Item>}
+        <ContextMenu.Item className="kml-context-menu-item" onSelect={() => selectContextAction('download-kml')}><Download size={16} /><span>Baixar KML</span></ContextMenu.Item>
+        <ContextMenu.Item className="kml-context-menu-item" onSelect={() => selectContextAction('edit-polygon')}><Pencil size={16} /><span>Editar polígono</span></ContextMenu.Item>
+        <ContextMenu.Separator className="kml-context-menu-separator" />
+        <ContextMenu.Item className="kml-context-menu-item is-destructive" onSelect={() => selectContextAction('delete-area')}><Trash2 size={16} /><span>Excluir área</span></ContextMenu.Item>
+      </ContextMenu.Content>
+    </ContextMenu.Portal>
+  </ContextMenu.Root><div className="map-zoom-controls"><IconButton label="Aproximar mapa" onClick={() => zoom(1)}><Plus size={16} /></IconButton><IconButton label="Afastar mapa" onClick={() => zoom(-1)}><Minus size={16} /></IconButton></div><aside className="map-legend"><span className="legend-kicker">REFLETIVIDADE</span><div className="legend-scale" /><div className="legend-ticks"><span>60+</span><span>40</span><span>20</span><span>0 dBZ</span></div></aside><div className="map-attribution">© OpenStreetMap contributors</div></>;
 }
 
 function Dashboard() {
@@ -755,12 +826,23 @@ function Dashboard() {
               <StateOpacityControl />
             </section>
             <KmlAreas />
-            <section className="section-block local-volume-section">
-              <div className="section-title-row"><div><span className="eyebrow">IMPORTAÇÃO</span><h2>Volume local</h2></div><FileUp size={17} /></div>
-              <p className="section-description">Adicione um arquivo Rainbow 5 ou ODIM HDF5 como uma camada independente.</p>
-              <button className="button button-subtle upload-button" type="button" onClick={() => document.getElementById('file')?.click()}><FileUp size={15} />Selecionar volume</button>
+            <section className="section-block system-section">
+              <Accordion.Root type="single" collapsible className="areas-accordion">
+                <Accordion.Item value="system">
+                  <div className="section-title-row">
+                    <Accordion.Header className="areas-accordion-header">
+                      <Accordion.Trigger className="areas-accordion-trigger">
+                        <span><span className="eyebrow">SISTEMA</span><strong>Estado do sistema</strong></span>
+                        <ChevronDown className="areas-accordion-chevron" size={16} aria-hidden="true" />
+                      </Accordion.Trigger>
+                    </Accordion.Header>
+                  </div>
+                  <Accordion.Content forceMount className="areas-accordion-content system-accordion-content">
+                    <div className="system-status-content"><div className="status-heading"><span className="status-dot" /><strong>{'Servi\u00e7os'}</strong></div><LegacyText id="status" fallback={'Buscando volumes recentes dos radares\u2026'} /><LegacyText id="ingest-status" fallback={'Conectando \u00e0s fontes de dados\u2026'} /></div>
+                  </Accordion.Content>
+                </Accordion.Item>
+              </Accordion.Root>
             </section>
-            <section className="system-status"><div className="status-heading"><span className="status-dot" /><strong>Estado do sistema</strong></div><LegacyText id="status" fallback="Buscando volumes recentes dos radares…" /><LegacyText id="ingest-status" fallback="Conectando às fontes de dados…" /></section>
           </div>
           <footer className="dock-footer"><Layers3 size={14} /><span>Visualizador de radar</span><span>·</span><span>CMDEC</span></footer>
         </aside>

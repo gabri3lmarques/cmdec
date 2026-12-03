@@ -5,7 +5,6 @@ const nativeFetch = window.fetch.bind(window);
       if (response.status === 401 && !requestUrl.includes('/api/auth/')) location.replace('/login');
       return response;
     };
-    const fileInput = document.querySelector('#file');
     const status = document.querySelector('#status');
     const logoutButton = document.querySelector('#logout-button');
     const ingestStatus = document.querySelector('#ingest-status');
@@ -46,7 +45,6 @@ const nativeFetch = window.fetch.bind(window);
     map.on(L.Draw.Event.EDITED, event => {
       event.layers.eachLayer(layer => scheduleKmlAreaSave(layer));
       editableAreas.eachLayer(layer => {
-        layer.kmlDeleteMarker?.setLatLng(layer.getBounds().getCenter());
         syncKmlAlertMarker(layer);
       });
       renderKmlAreaList();
@@ -64,6 +62,65 @@ const nativeFetch = window.fetch.bind(window);
     map.createPane('drawingPane');
     map.getPane('drawingPane').style.zIndex = 520;
     const editableAreas = L.featureGroup().addTo(map);
+    function getKmlAreaCenter(layer) {
+      let center = layer.getBounds().getCenter();
+      if (layer._map && typeof layer.getCenter === 'function') {
+        try { center = layer.getCenter(); } catch { /* Keep the bounds center when the layer has no calculated center. */ }
+      }
+      return center;
+    }
+    function publishKmlContextTarget(layer, originalEvent) {
+      window.dispatchEvent(new CustomEvent('radar-kml-context-target', { detail: { layer } }));
+      if (originalEvent) L.DomEvent.stop(originalEvent);
+      const container = map.getContainer();
+      const bounds = container.getBoundingClientRect();
+      const point = map.latLngToContainerPoint(getKmlAreaCenter(layer));
+      map.getContainer().dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        button: 2,
+        buttons: 2,
+        clientX: bounds.left + point.x,
+        clientY: bounds.top + point.y
+      }));
+    }
+    function publishKmlAreaHover(layer, active) {
+      layer.kmlHovered = Boolean(active);
+      syncKmlAreaOutline(layer);
+      window.dispatchEvent(new CustomEvent('radar-kml-area-hover', {
+        detail: { id: layer._leaflet_id, layer, active: Boolean(active) }
+      }));
+    }
+    window.addEventListener('radar-kml-area-hover', event => {
+      const { layer, active } = event.detail || {};
+      if (!layer || !editableAreas.hasLayer(layer)) return;
+      layer.kmlPanelHovered = Boolean(active);
+      syncKmlAreaOutline(layer);
+    });
+    window.addEventListener('radar-kml-context-open', event => {
+      const layer = event.detail?.layer;
+      if (layer && editableAreas.hasLayer(layer)) publishKmlContextTarget(layer);
+    });
+    window.addEventListener('radar-kml-context-state', event => {
+      const { layer, active } = event.detail || {};
+      if (!layer || !editableAreas.hasLayer(layer)) return;
+      layer.kmlContextActive = Boolean(active);
+      syncKmlAreaOutline(layer);
+    });
+    window.addEventListener('radar-kml-context-action', event => {
+      const { action, layer } = event.detail || {};
+      if (!layer || !editableAreas.hasLayer(layer)) return;
+      if (action === 'delete-area') void deleteKmlArea(layer).then(renderKmlAreaList).catch(showKmlPersistenceError);
+      else if (action === 'edit-polygon') toggleKmlPolygonEditing(layer);
+      else if (action === 'download-kml') {
+        try { downloadKml(layer); }
+        catch (error) { status.textContent = `Não foi possível gerar o KML: ${error.message}`; }
+      }
+      else if (action === 'create-alert') openKmlAlertDialog(layer, 'create');
+      else if (action === 'edit-alert') openKmlAlertDialog(layer, 'edit');
+      else if (action === 'view-alert') openKmlAlertDialog(layer, 'view');
+    });
     const rsBorderOpacity = document.getElementById('rs-border-opacity');
     const rsBorderOpacityLabel = document.getElementById('rs-border-opacity-label');
     let rsBoundaryLayer = null;
@@ -96,6 +153,17 @@ const nativeFetch = window.fetch.bind(window);
       const alertColors = { amarelo: '#ffd400', laranja: '#f28c00', vermelho: '#ea4343' };
       const color = alertColors[layer.kmlAlert?.level];
       return color ? { ...kmlDrawStyle, color } : kmlDrawStyle;
+    }
+    function syncKmlAreaOutline(layer) {
+      if (layer.kmlEditing) {
+        layer.setStyle(kmlEditStyle);
+      } else if (layer.kmlContextActive) {
+        layer.setStyle({ ...getKmlAreaStyle(layer), color: '#007aff', weight: 3 });
+      } else if (layer.kmlHovered || layer.kmlPanelHovered) {
+        layer.setStyle({ ...getKmlAreaStyle(layer), color: '#69aaff', weight: 3 });
+      } else {
+        layer.setStyle(getKmlAreaStyle(layer));
+      }
     }
     const polygonPreviewStyle = { ...kmlDrawStyle, color: '#007aff', fillColor: '#007aff' };
     const polygonVertexIcon = L.divIcon({
@@ -666,105 +734,47 @@ const nativeFetch = window.fetch.bind(window);
       status.textContent = labels.length ? `Radares visíveis: ${labels.join(' + ')}` : 'Nenhum radar selecionado no mapa.';
     }
 
-    function createKmlContextIcon(layer) {
-      const hasAlert = Boolean(layer.kmlAlert);
-      const alertActions = hasAlert
-        ? '<button class="kml-context-button alert-edit" type="button" data-kml-action="edit-alert" aria-label="Editar alerta"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="kml-context-button alert-view" type="button" data-kml-action="view-alert" aria-label="Ver alerta"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.5" stroke="currentColor" stroke-width="1.7"/></svg></button>'
-        : '<button class="kml-context-button alert" type="button" data-kml-action="create-alert" aria-label="Criar alerta para esta \u00e1rea"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 3v5m-2.5-2.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>';
-      const width = hasAlert ? 184 : 140;
-      return L.divIcon({
-        className: 'kml-delete-marker', iconSize: [width, 44], iconAnchor: [width / 2, 22],
-        html: '<div class="kml-context-actions" role="group" aria-label="A\u00e7\u00f5es da \u00e1rea">' +
-          '<button class="kml-context-button delete" type="button" data-kml-action="delete" aria-label="Excluir \u00e1rea"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-          '<button class="kml-context-button edit" type="button" data-kml-action="edit" aria-label="Editar pol\u00edgono" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 10.8-10.8a2.1 2.1 0 0 0-3-3L5.5 16 4 20Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' + alertActions + '</div>'
-      });
-    }
-
     function syncKmlAlertMarker(layer) {
       if (!layer.kmlAlert) {
         if (layer.kmlAlertMarker && map.hasLayer(layer.kmlAlertMarker)) map.removeLayer(layer.kmlAlertMarker);
         layer.kmlAlertMarker = null;
         return;
       }
-      const level = layer.kmlAlert.level || 'laranja';
+      const categoryEmoji = {
+        'Tempestade Local/Convectiva - Vendaval': '🌧️💨',
+        'Tempestade Local/Convectiva - Granizo': '🌧️🧊',
+        Vendaval: '💨',
+        'Chuvas Intensas': '🌧️'
+      }[layer.kmlAlert.category] || '🌧️';
       const icon = L.divIcon({
-        className: 'kml-alert-marker-icon level-' + level,
+        className: 'kml-alert-marker-icon',
         iconSize: [42, 42], iconAnchor: [21, 21],
-        html: '<span class="kml-alert-siren" role="img" aria-label="Esta \u00e1rea possui um alerta">&#128680;</span>'
+        html: '<span class="kml-alert-category-emoji" role="img" aria-label="Categoria do alerta">' + categoryEmoji + '</span>'
       });
-      let center = layer.getBounds().getCenter();
-      if (layer._map && typeof layer.getCenter === 'function') {
-        try { center = layer.getCenter(); } catch { /* Use the bounds center until Leaflet can calculate its centroid. */ }
-      }
+      const center = getKmlAreaCenter(layer);
       if (layer.kmlAlertMarker) {
         layer.kmlAlertMarker.setLatLng(center);
         layer.kmlAlertMarker.setIcon(icon);
       } else {
-        layer.kmlAlertMarker = L.marker(center, { icon, pane: 'markerPane', interactive: false, keyboard: false, zIndexOffset: 1300 }).addTo(map);
+        layer.kmlAlertMarker = L.marker(center, { icon, pane: 'markerPane', interactive: true, keyboard: false, zIndexOffset: 1300 }).addTo(map);
+        layer.kmlAlertMarker.on('click', event => publishKmlContextTarget(layer, event.originalEvent));
+        layer.kmlAlertMarker.on('mouseover', () => publishKmlAreaHover(layer, true));
+        layer.kmlAlertMarker.on('mouseout', () => publishKmlAreaHover(layer, false));
       }
     }
 
     function attachKmlDeleteHandle(layer) {
-      let hideTimer = null;
-      const deleteMarker = L.marker(layer.getBounds().getCenter(), { icon: createKmlContextIcon(layer), keyboard: true, zIndexOffset: 1500 });
-      const syncActionLabels = () => {
-        const actionLabels = layer.kmlAlert
-          ? { delete: 'Excluir \u00e1rea', edit: 'Editar pol\u00edgono', 'edit-alert': 'Editar alerta', 'view-alert': 'Ver alerta' }
-          : { delete: 'Excluir \u00e1rea', edit: 'Editar pol\u00edgono', 'create-alert': 'Criar alerta' };
-        for (const [action, label] of Object.entries(actionLabels)) {
-          const button = deleteMarker.getElement()?.querySelector('[data-kml-action="' + action + '"]');
-          button?.removeAttribute('title');
-          button?.setAttribute('data-tooltip', label);
-        }
-      };
-      deleteMarker.on('add', syncActionLabels);
-      layer.kmlRefreshContextActions = () => {
-        deleteMarker.setIcon(createKmlContextIcon(layer));
-        syncActionLabels();
-      };
-      layer.kmlDeleteMarker = deleteMarker;
-      const show = () => {
-        if (hideTimer) clearTimeout(hideTimer);
-        hideTimer = null;
-        deleteMarker.setLatLng(layer.getBounds().getCenter());
-        if (!map.hasLayer(deleteMarker)) deleteMarker.addTo(map);
-        syncActionLabels();
-        deleteMarker.getElement()?.querySelector('[data-kml-action="edit"]')?.setAttribute('aria-pressed', String(Boolean(layer.kmlEditing)));
-      };
-      const scheduleHide = () => {
-        if (hideTimer) clearTimeout(hideTimer);
-        hideTimer = setTimeout(() => {
-          if (map.hasLayer(deleteMarker)) map.removeLayer(deleteMarker);
-          hideTimer = null;
-        }, 650);
-      };
-      deleteMarker.on('mouseover', () => { if (hideTimer) clearTimeout(hideTimer); hideTimer = null; });
-      deleteMarker.on('mouseout', scheduleHide);
-      deleteMarker.on('click', event => {
-        const target = event.originalEvent?.target?.closest('[data-kml-action]');
-        if (!target) return;
-        L.DomEvent.stop(event.originalEvent);
-        if (target.dataset.kmlAction === 'delete') {
-          void deleteKmlArea(layer).then(renderKmlAreaList).catch(showKmlPersistenceError);
-        } else if (target.dataset.kmlAction === 'edit') toggleKmlPolygonEditing(layer);
-        else if (target.dataset.kmlAction === 'create-alert') openKmlAlertDialog(layer, 'create');
-        else if (target.dataset.kmlAction === 'edit-alert') openKmlAlertDialog(layer, 'edit');
-        else if (target.dataset.kmlAction === 'view-alert') openKmlAlertDialog(layer, 'view');
-      });
-      layer.on('mouseover', show);
-      layer.on('mouseout', scheduleHide);
-      layer.on('click', show);
+      layer.on('click', event => publishKmlContextTarget(layer, event.originalEvent));
+      layer.on('mouseover', () => publishKmlAreaHover(layer, true));
+      layer.on('mouseout', () => publishKmlAreaHover(layer, false));
       layer.on('edit', () => {
-        deleteMarker.setLatLng(layer.getBounds().getCenter());
         syncKmlAlertMarker(layer);
         renderKmlAreaList();
         scheduleKmlAreaSave(layer);
       });
       layer.on('remove', () => {
-        if (hideTimer) clearTimeout(hideTimer);
         layer.editing?.disable();
         layer.kmlEditing = false;
-        if (map.hasLayer(deleteMarker)) map.removeLayer(deleteMarker);
         if (layer.kmlAlertMarker && map.hasLayer(layer.kmlAlertMarker)) map.removeLayer(layer.kmlAlertMarker);
       });
       syncKmlAlertMarker(layer);
@@ -778,22 +788,27 @@ const nativeFetch = window.fetch.bind(window);
       if (layer.kmlEditing) {
         layer.editing.disable();
         layer.kmlEditing = false;
-        layer.setStyle(getKmlAreaStyle(layer));
+        syncKmlAreaOutline(layer);
       } else {
         editableAreas.eachLayer(other => {
           if (other !== layer && other.kmlEditing) {
             other.editing?.disable();
             other.kmlEditing = false;
-            other.setStyle(getKmlAreaStyle(other));
-            other.kmlDeleteMarker?.getElement()?.querySelector('[data-kml-action="edit"]')?.setAttribute('aria-pressed', 'false');
+            syncKmlAreaOutline(other);
           }
         });
-        layer.setStyle(kmlEditStyle);
         layer.editing.enable();
         layer.kmlEditing = true;
+        syncKmlAreaOutline(layer);
       }
-      layer.kmlDeleteMarker?.getElement()?.querySelector('[data-kml-action="edit"]')?.setAttribute('aria-pressed', String(layer.kmlEditing));
     }
+
+    map.on('click', event => {
+      let editingLayer = null;
+      editableAreas.eachLayer(layer => { if (layer.kmlEditing) editingLayer = layer; });
+      if (!editingLayer || event.layer === editingLayer || event.propagatedFrom === editingLayer) return;
+      toggleKmlPolygonEditing(editingLayer);
+    });
 
     const KML_ALERT_LEVELS = [
       { value: 'amarelo', label: 'Amarelo', condition: 'ATENÇÃO', risk: 'MODERADO', severity: 'Moderada', action: 'Observar', color: '#ffd400' },
@@ -921,14 +936,12 @@ const nativeFetch = window.fetch.bind(window);
       const layer = activeAlertLayer;
       const updatingExistingAlert = Boolean(layer.kmlAlert);
       layer.kmlAlert = { ...activeAlertDraft };
-      const level = KML_ALERT_LEVELS.find(item => item.value === layer.kmlAlert.level) || KML_ALERT_LEVELS[1];
-      layer.setStyle({ color: level.color });
+      syncKmlAreaOutline(layer);
       alertSaveButton.disabled = true;
       alertCopyStatus.textContent = 'Salvando o alerta…';
       try {
         await persistKmlArea(layer);
         syncKmlAlertMarker(layer);
-        layer.kmlRefreshContextActions?.();
         renderKmlAreaList();
         alertCopyStatus.textContent = 'Alerta salvo.';
         showAlertSaveSuccess(updatingExistingAlert);
@@ -1054,7 +1067,7 @@ const nativeFetch = window.fetch.bind(window);
           layer.kmlAreaId = String(record.id);
           layer.kmlName = record.name;
           layer.kmlAlert = record.alert || null;
-          layer.setStyle(getKmlAreaStyle(layer));
+          syncKmlAreaOutline(layer);
           editableAreas.addLayer(layer);
           attachKmlDeleteHandle(layer);
         }
@@ -1098,8 +1111,8 @@ const nativeFetch = window.fetch.bind(window);
       throw new Error('O KML aceita somente polígonos.');
     }
 
-    function safeKmlFilename() {
-      return (kmlDocumentName.value || 'areas_radar').trim().replace(/\.kml$/i, '')
+    function safeKmlFilename(value = kmlDocumentName.value || 'areas_radar') {
+      return String(value).trim().replace(/\.kml$/i, '')
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'areas_radar';
     }
 
@@ -1114,8 +1127,8 @@ const nativeFetch = window.fetch.bind(window);
       return `<ExtendedData>${values.map(([key, value]) => `<Data name="${key}"><value>${xmlEscape(value)}</value></Data>`).join('')}</ExtendedData>`;
     }
 
-    function downloadKml() {
-      const layers = editableAreas.getLayers();
+    function downloadKml(selectedLayer = null) {
+      const layers = selectedLayer ? [selectedLayer] : editableAreas.getLayers();
       if (!layers.length) return;
       const placemarks = layers.map((layer, index) => {
         const feature = layer.toGeoJSON();
@@ -1123,7 +1136,7 @@ const nativeFetch = window.fetch.bind(window);
         const style = layer.kmlAlert ? `#alert-${layer.kmlAlert.level}` : '#areaStyle';
         return `<Placemark><name>${xmlEscape(name)}</name><styleUrl>${style}</styleUrl>${kmlAlertExtendedData(layer.kmlAlert)}${geometryToKml(feature.geometry)}</Placemark>`;
       }).join('\n');
-      const documentName = kmlDocumentName.value.trim() || 'Áreas de radar';
+      const documentName = selectedLayer?.kmlName || kmlDocumentName.value.trim() || 'Áreas de radar';
       const kml = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',
@@ -1139,7 +1152,7 @@ const nativeFetch = window.fetch.bind(window);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${safeKmlFilename()}.kml`;
+      link.download = `${safeKmlFilename(selectedLayer?.kmlName || undefined)}.kml`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -1387,12 +1400,6 @@ const nativeFetch = window.fetch.bind(window);
     window.addEventListener('radar-alert-dialog-close', () => {
       alertDialogIsOpen = false;
       activeAlertLayer = null;
-    });
-
-    fileInput.addEventListener('change', async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      await loadVolume(file, { key: 'manual', label: 'Arquivo local', visible: true, color: '#d5a126' });
     });
 
     exportKmlButton.addEventListener('click', () => {
