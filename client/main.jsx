@@ -395,19 +395,18 @@ function KmlAreas() {
   };
   const openAreaMenu = area => window.dispatchEvent(new CustomEvent('radar-kml-context-open', { detail: { layer: area.layer } }));
   return (
-    <section className="section-block areas-section">
-      <Accordion.Root type="single" collapsible className="areas-accordion">
-        <Accordion.Item value="areas">
-          <div className="section-title-row">
-            <Accordion.Header className="areas-accordion-header">
-              <Accordion.Trigger className="areas-accordion-trigger">
-                <span><span className="eyebrow">DESENHO NO MAPA</span><strong>{'\u00c1reas de aten\u00e7\u00e3o'}</strong></span>
-                <span className="area-count">{areas.length.toString().padStart(2, '0')}</span>
-                <ChevronDown className="areas-accordion-chevron" size={16} aria-hidden="true" />
-              </Accordion.Trigger>
-            </Accordion.Header>
-          </div>
-          <Accordion.Content forceMount className="areas-accordion-content">
+    <section className="menu-card-section areas-section">
+      <Accordion.Root type="single" collapsible className="menu-card-accordion">
+        <Accordion.Item value="areas" className="source-card menu-accordion-item">
+          <Accordion.Header className="source-accordion-header menu-accordion-header">
+            <Accordion.Trigger className="source-accordion-trigger">
+              <span className="source-mark"><MapPinned size={15} /></span>
+              <span className="source-heading"><strong>{'\u00c1reas de aten\u00e7\u00e3o'}</strong><span>Desenho no mapa</span></span>
+              <span className="area-count">{areas.length.toString().padStart(2, '0')}</span>
+              <ChevronDown className="source-accordion-chevron" size={16} aria-hidden="true" />
+            </Accordion.Trigger>
+          </Accordion.Header>
+          <Accordion.Content forceMount className="source-accordion-content menu-accordion-content">
             <p className="section-description">{'Desenhe uma \u00e1rea no mapa para cadastrar um alerta, editar os v\u00e9rtices ou exportar em KML.'}</p>
             <label className="control-field document-name"><span className="field-label">Nome do arquivo KML</span><input id="kml-document-name" value={documentName} maxLength={80} onChange={event => setDocumentName(event.target.value)} /></label>
             <div className="area-list" aria-live="polite">
@@ -826,18 +825,17 @@ function Dashboard() {
               <StateOpacityControl />
             </section>
             <KmlAreas />
-            <section className="section-block system-section">
-              <Accordion.Root type="single" collapsible className="areas-accordion">
-                <Accordion.Item value="system">
-                  <div className="section-title-row">
-                    <Accordion.Header className="areas-accordion-header">
-                      <Accordion.Trigger className="areas-accordion-trigger">
-                        <span><span className="eyebrow">SISTEMA</span><strong>Estado do sistema</strong></span>
-                        <ChevronDown className="areas-accordion-chevron" size={16} aria-hidden="true" />
-                      </Accordion.Trigger>
-                    </Accordion.Header>
-                  </div>
-                  <Accordion.Content forceMount className="areas-accordion-content system-accordion-content">
+            <section className="menu-card-section system-section">
+              <Accordion.Root type="single" collapsible className="menu-card-accordion">
+                <Accordion.Item value="system" className="source-card menu-accordion-item">
+                  <Accordion.Header className="source-accordion-header menu-accordion-header">
+                    <Accordion.Trigger className="source-accordion-trigger">
+                      <span className="source-mark"><Radio size={15} /></span>
+                      <span className="source-heading"><strong>Estado do sistema</strong><span>Serviços e ingestão</span></span>
+                      <ChevronDown className="source-accordion-chevron" size={16} aria-hidden="true" />
+                    </Accordion.Trigger>
+                  </Accordion.Header>
+                  <Accordion.Content forceMount className="source-accordion-content menu-accordion-content">
                     <div className="system-status-content"><div className="status-heading"><span className="status-dot" /><strong>{'Servi\u00e7os'}</strong></div><LegacyText id="status" fallback={'Buscando volumes recentes dos radares\u2026'} /><LegacyText id="ingest-status" fallback={'Conectando \u00e0s fontes de dados\u2026'} /></div>
                   </Accordion.Content>
                 </Accordion.Item>
