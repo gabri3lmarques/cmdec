@@ -19,10 +19,14 @@ const poaPrefix = process.env.POA_ODIM_PREFIX || 'radar/palegre/odim/';
 const pollMs = Math.max(10, Number(process.env.RADAR_POLL_SECONDS) || 30) * 1000;
 const keepFiles = Math.max(1, Number(process.env.RADAR_KEEP_FILES) || 10);
 const sourceDirs = { chapeco: path.join(dataRoot, 'chapeco'), poa: path.join(dataRoot, 'poa') };
+// Rainbow products with a WebGL color scale implemented in the browser.
+const chapecoProducts = ['dbz', 'dbuz', 'kdp', 'phidp', 'uphidp', 'rhohv', 'v', 'w', 'zdr'];
+const chapecoProduct = name => chapecoProducts.find(product => name.toLowerCase().endsWith(`${product}.vol`)) || null;
+const isSupportedChapecoFile = name => Boolean(chapecoProduct(name));
 const googleClientEmail = process.env.GOOGLE_CLIENT_EMAIL || '';
 const googlePrivateKey = process.env.GOOGLE_PRIVATE_KEY || '';
 const status = {
-  chapeco: { enabled: Boolean(ftpPassword), lastChecked: null, lastSuccess: null, latestRemote: null, error: ftpPassword ? null : 'Configure FTP_PASS no arquivo .env.' },
+  chapeco: { enabled: Boolean(ftpPassword), lastChecked: null, lastSuccess: null, latestRemote: null, error: ftpPassword ? null : 'Configure FTP_PASS para acessar o radar de Chapecó.' },
   poa: { enabled: Boolean(process.env.GOOGLE_CREDENTIALS_JSON || process.env.GOOGLE_CREDENTIALS_JSON_B64 || process.env.GOOGLE_APPLICATION_CREDENTIALS || (googleClientEmail && googlePrivateKey)), lastChecked: null, lastSuccess: null, latestRemote: null, error: null }
 };
 if (!status.poa.enabled) {
@@ -68,7 +72,10 @@ async function storedFiles(source) {
   const entries = await readdir(sourceDirs[source], { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
-    if (!entry.isFile() || !/\.(vol|h5|hdf5)$/i.test(entry.name)) continue;
+    const supportedFile = source === 'chapeco'
+      ? isSupportedChapecoFile(entry.name)
+      : /\.(h5|hdf5)$/i.test(entry.name);
+    if (!entry.isFile() || !supportedFile) continue;
     const info = await stat(path.join(sourceDirs[source], entry.name));
     files.push({ name: entry.name, modifiedAt: info.mtime.toISOString(), size: info.size, source });
   }
@@ -77,13 +84,16 @@ async function storedFiles(source) {
 
 export async function getRadarSnapshot() {
   const [chapeco, poa] = await Promise.all([storedFiles('chapeco'), storedFiles('poa')]);
-  return { status, files: [...chapeco, ...poa].sort((a, b) => Date.parse(b.modifiedAt) - Date.parse(a.modifiedAt)) };
+  const files = [...chapeco, ...poa].sort((a, b) => Date.parse(b.modifiedAt) - Date.parse(a.modifiedAt));
+  return { status, files };
 }
 
 export async function resolveRadarFile(source, filename, historyDay = null) {
   if (!Object.hasOwn(sourceDirs, source)) return null;
   let name;
   try { name = safeName(filename); } catch { return null; }
+  const validExtension = source === 'chapeco' ? isSupportedChapecoFile(name) : /\.(h5|hdf5)$/i.test(name);
+  if (!validExtension) return null;
   if (historyDay) return resolveHistoricalRadarFile(source, historyDay, name);
   const candidate = path.resolve(sourceDirs[source], name);
   if (!candidate.startsWith(sourceDirs[source] + path.sep)) return null;
@@ -98,7 +108,158 @@ export async function resolveRadarFile(source, filename, historyDay = null) {
 
 async function cleanOldFiles(source, suffix) {
   const files = (await storedFiles(source)).filter(file => file.name.toLowerCase().endsWith(suffix.toLowerCase()));
+  if (source === 'chapeco') {
+    const groups = new Map();
+    for (const file of files) {
+      const product = chapecoProduct(file.name);
+      if (!groups.has(product)) groups.set(product, []);
+      groups.get(product).push(file);
+    }
+    await Promise.all([...groups.values()].flatMap(group => group.slice(keepFiles).map(file => rm(path.join(sourceDirs[source], file.name), { force: true }))));
+    return;
+  }
   await Promise.all(files.slice(keepFiles).map(file => rm(path.join(sourceDirs[source], file.name), { force: true })));
+}
+
+class FtpClient {
+  constructor(socket) {
+    this.socket = socket;
+    this.buffer = '';
+    this.lines = [];
+    this.replies = [];
+    this.waiters = [];
+    this.multilineCode = null;
+    socket.on('data', chunk => this.onData(chunk));
+    socket.on('error', error => this.fail(error));
+    socket.on('close', () => this.fail(new Error('Conexão FTP encerrada.')));
+    socket.setTimeout(45_000, () => socket.destroy(new Error('Tempo limite da conexão FTP.')));
+  }
+  onData(chunk) {
+    this.buffer += chunk.toString('utf8');
+    let end;
+    while ((end = this.buffer.indexOf('\r\n')) >= 0) {
+      const line = this.buffer.slice(0, end);
+      this.buffer = this.buffer.slice(end + 2);
+      if (this.lines.length === 0) {
+        const match = line.match(/^(\d{3})([- ])(.*)$/);
+        if (!match) continue;
+        if (match[2] === '-') { this.multilineCode = match[1]; this.lines.push(line); continue; }
+        this.deliver({ code: Number(match[1]), lines: [line] });
+      } else {
+        this.lines.push(line);
+        if (this.multilineCode && line.startsWith(`${this.multilineCode} `)) {
+          this.deliver({ code: Number(this.multilineCode), lines: this.lines });
+          this.multilineCode = null;
+          this.lines = [];
+        }
+      }
+    }
+  }
+  deliver(reply) {
+    const waiter = this.waiters.shift();
+    if (waiter) waiter.resolve(reply); else this.replies.push(reply);
+  }
+  fail(error) { for (const waiter of this.waiters.splice(0)) waiter.reject(error); }
+  readReply() {
+    if (this.replies.length) return Promise.resolve(this.replies.shift());
+    return new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
+  }
+  async command(command, expected) {
+    if (/[\r\n]/.test(command)) throw new Error('Comando FTP inválido.');
+    this.socket.write(`${command}\r\n`);
+    const reply = await this.readReply();
+    if (expected && !expected(reply.code)) throw new Error(`FTP ${reply.code}: ${reply.lines.at(-1) || 'resposta inesperada'}`);
+    return reply;
+  }
+  async passiveSocket() {
+    const reply = await this.command('PASV', code => code === 227);
+    const match = reply.lines.join(' ').match(/\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})\)/);
+    if (!match) throw new Error('Resposta PASV do FTP inválida.');
+    const port = Number(match[5]) * 256 + Number(match[6]);
+    if (!port) throw new Error('Porta passiva FTP inválida.');
+    const dataSocket = net.createConnection({ host: ftpServer, port });
+    dataSocket.setTimeout(120_000, () => dataSocket.destroy(new Error('Tempo limite da transferência FTP.')));
+    await new Promise((resolve, reject) => { dataSocket.once('connect', resolve); dataSocket.once('error', reject); });
+    return dataSocket;
+  }
+  async transfer(command) {
+    const dataSocket = await this.passiveSocket();
+    const chunks = [];
+    dataSocket.on('data', chunk => chunks.push(chunk));
+    const ended = new Promise((resolve, reject) => { dataSocket.once('end', resolve); dataSocket.once('error', reject); });
+    this.socket.write(`${command}\r\n`);
+    const start = await this.readReply();
+    if (![125, 150].includes(start.code)) { dataSocket.destroy(); throw new Error(`FTP ${start.code}: ${start.lines.at(-1)}`); }
+    await ended;
+    const done = await this.readReply();
+    if (done.code < 200 || done.code >= 300) throw new Error(`FTP ${done.code}: ${done.lines.at(-1)}`);
+    return Buffer.concat(chunks);
+  }
+  async download(remoteName, target) {
+    const dataSocket = await this.passiveSocket();
+    this.socket.write(`RETR ${remoteName}\r\n`);
+    const start = await this.readReply();
+    if (![125, 150].includes(start.code)) { dataSocket.destroy(); throw new Error(`FTP ${start.code}: ${start.lines.at(-1)}`); }
+    await pipeline(dataSocket, createWriteStream(target));
+    const done = await this.readReply();
+    if (done.code < 200 || done.code >= 300) throw new Error(`FTP ${done.code}: ${done.lines.at(-1)}`);
+  }
+  close() { this.socket.end('QUIT\r\n'); setTimeout(() => this.socket.destroy(), 500).unref(); }
+}
+
+async function openFtp() {
+  const socket = net.createConnection({ host: ftpServer, port: ftpPort });
+  const ftp = new FtpClient(socket);
+  try {
+    await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); });
+    const greeting = await ftp.readReply();
+    if (greeting.code !== 220) throw new Error(`FTP ${greeting.code}: saudação inesperada.`);
+    const login = await ftp.command(`USER ${ftpUser}`, code => code === 230 || code === 331);
+    if (login.code === 331) await ftp.command(`PASS ${ftpPassword}`, code => code === 230);
+    await ftp.command('TYPE I', code => code === 200);
+    await ftp.command(`CWD ${ftpPath}`, code => code === 250);
+    return ftp;
+  } catch (error) { ftp.close(); throw error; }
+}
+
+async function listFtpFiles(ftp) {
+  let body;
+  try { body = await ftp.transfer('MLSD'); }
+  catch { body = await ftp.transfer('NLST'); }
+  const files = new Map();
+  for (const line of body.toString('utf8').split(/\r?\n/).filter(Boolean)) {
+    const separator = line.indexOf(' ');
+    const factsText = separator >= 0 ? line.slice(0, separator) : '';
+    const listedName = separator >= 0 ? line.slice(separator + 1).trim() : line.trim();
+    const facts = Object.fromEntries(factsText.split(';').filter(Boolean).map(part => {
+      const at = part.indexOf('='); return at < 0 ? [part, ''] : [part.slice(0, at).toLowerCase(), part.slice(at + 1)];
+    }));
+    if (['dir', 'cdir', 'pdir'].includes(String(facts.type || '').toLowerCase())) continue;
+    const base = listedName.split('/').at(-1)?.trim();
+    if (!base || base === '.' || base === '..' || /[\\\0]/.test(base)) continue;
+    let name;
+    try { name = safeName(base); } catch { continue; }
+    if (!isSupportedChapecoFile(name)) continue;
+    const modify = facts.modify || name.match(/(\d{14})/)?.[1] || '';
+    const modifiedAt = /^\d{14}/.test(modify) ? `${modify.slice(0,4)}-${modify.slice(4,6)}-${modify.slice(6,8)}T${modify.slice(8,10)}:${modify.slice(10,12)}:${modify.slice(12,14)}Z` : null;
+    files.set(name, { name, modifiedAt, size: Number.isFinite(Number(facts.size)) ? Number(facts.size) : null });
+  }
+  return [...files.values()];
+}
+
+function latestChapecoFiles(files, limit = keepFiles) {
+  const sorted = files.sort((a, b) => {
+    const aTime = Date.parse(a.modifiedAt || ''); const bTime = Date.parse(b.modifiedAt || '');
+    if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return bTime - aTime;
+    return b.name.localeCompare(a.name);
+  });
+  const groups = new Map();
+  for (const file of sorted) {
+    const product = chapecoProduct(file.name);
+    if (!groups.has(product)) groups.set(product, []);
+    if (groups.get(product).length < limit) groups.get(product).push(file);
+  }
+  return [...groups.values()].flat().sort((a, b) => Date.parse(b.modifiedAt || '') - Date.parse(a.modifiedAt || ''));
 }
 
 async function saveAtomically(source, filename, writeFile, expectedSize = null, modifiedAt = null) {
@@ -122,186 +283,6 @@ async function saveAtomically(source, filename, writeFile, expectedSize = null, 
     await rm(temporary, { force: true });
     throw error;
   }
-}
-
-class FtpClient {
-  constructor(socket) {
-    this.socket = socket;
-    this.buffer = '';
-    this.lines = [];
-    this.replies = [];
-    this.waiters = [];
-    this.multilineCode = null;
-    socket.on('data', chunk => this.onData(chunk));
-    socket.on('error', error => this.fail(error));
-    socket.on('close', () => this.fail(new Error('Conexão FTP encerrada.')));
-    socket.setTimeout(45_000, () => socket.destroy(new Error('Tempo limite da conexão FTP.')));
-  }
-
-  onData(chunk) {
-    this.buffer += chunk.toString('utf8');
-    let end;
-    while ((end = this.buffer.indexOf('\r\n')) >= 0) {
-      const line = this.buffer.slice(0, end);
-      this.buffer = this.buffer.slice(end + 2);
-      if (this.lines.length === 0) {
-        const match = line.match(/^(\d{3})([- ])(.*)$/);
-        if (!match) continue;
-        if (match[2] === '-') { this.multilineCode = match[1]; this.lines.push(line); continue; }
-        this.deliver({ code: Number(match[1]), lines: [line] });
-      } else {
-        this.lines.push(line);
-        if (this.multilineCode && line.startsWith(`${this.multilineCode} `)) {
-          this.deliver({ code: Number(this.multilineCode), lines: this.lines });
-          this.multilineCode = null;
-          this.lines = [];
-        }
-      }
-    }
-  }
-
-  deliver(reply) {
-    const waiter = this.waiters.shift();
-    if (waiter) waiter.resolve(reply); else this.replies.push(reply);
-  }
-
-  fail(error) {
-    for (const waiter of this.waiters.splice(0)) waiter.reject(error);
-  }
-
-  readReply() {
-    if (this.replies.length) return Promise.resolve(this.replies.shift());
-    return new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
-  }
-
-  async command(command, expected) {
-    if (/[\r\n]/.test(command)) throw new Error('Comando FTP inválido.');
-    this.socket.write(`${command}\r\n`);
-    const reply = await this.readReply();
-    if (expected && !expected(reply.code)) throw new Error(`FTP ${reply.code}: ${reply.lines.at(-1) || 'resposta inesperada'}`);
-    return reply;
-  }
-
-  async passiveSocket() {
-    const reply = await this.command('PASV', code => code === 227);
-    const match = reply.lines.join(' ').match(/\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})\)/);
-    if (!match) throw new Error('Resposta PASV do FTP inválida.');
-    const port = Number(match[5]) * 256 + Number(match[6]);
-    if (!port) throw new Error('Porta passiva FTP inválida.');
-    const dataSocket = net.createConnection({ host: ftpServer, port });
-    dataSocket.setTimeout(120_000, () => dataSocket.destroy(new Error('Tempo limite da transferência FTP.')));
-    await new Promise((resolve, reject) => { dataSocket.once('connect', resolve); dataSocket.once('error', reject); });
-    return dataSocket;
-  }
-
-  async transfer(command) {
-    const dataSocket = await this.passiveSocket();
-    const chunks = [];
-    dataSocket.on('data', chunk => chunks.push(chunk));
-    const ended = new Promise((resolve, reject) => { dataSocket.once('end', resolve); dataSocket.once('error', reject); });
-    this.socket.write(`${command}\r\n`);
-    const start = await this.readReply();
-    if (![125, 150].includes(start.code)) { dataSocket.destroy(); throw new Error(`FTP ${start.code}: ${start.lines.at(-1)}`); }
-    await ended;
-    const done = await this.readReply();
-    if (done.code < 200 || done.code >= 300) throw new Error(`FTP ${done.code}: ${done.lines.at(-1)}`);
-    return Buffer.concat(chunks);
-  }
-
-  async download(remoteName, target) {
-    const dataSocket = await this.passiveSocket();
-    this.socket.write(`RETR ${remoteName}\r\n`);
-    const start = await this.readReply();
-    if (![125, 150].includes(start.code)) { dataSocket.destroy(); throw new Error(`FTP ${start.code}: ${start.lines.at(-1)}`); }
-    await pipeline(dataSocket, createWriteStream(target));
-    const done = await this.readReply();
-    if (done.code < 200 || done.code >= 300) throw new Error(`FTP ${done.code}: ${done.lines.at(-1)}`);
-  }
-
-  close() { this.socket.end('QUIT\r\n'); setTimeout(() => this.socket.destroy(), 500).unref(); }
-}
-
-async function openFtp() {
-  const socket = net.createConnection({ host: ftpServer, port: ftpPort });
-  const ftp = new FtpClient(socket);
-  try {
-    await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); });
-    const greeting = await ftp.readReply();
-    if (greeting.code !== 220) throw new Error(`FTP ${greeting.code}: saudação inesperada.`);
-    const login = await ftp.command(`USER ${ftpUser}`, code => code === 230 || code === 331);
-    if (login.code === 331) await ftp.command(`PASS ${ftpPassword}`, code => code === 230);
-    await ftp.command('TYPE I', code => code === 200);
-    await ftp.command(`CWD ${ftpPath}`, code => code === 250);
-    return ftp;
-  } catch (error) {
-    ftp.close();
-    throw error;
-  }
-}
-
-async function listFtpFiles(ftp) {
-  let body;
-  try { body = await ftp.transfer('MLSD'); }
-  catch { body = await ftp.transfer('NLST'); }
-  const files = new Map();
-  for (const line of body.toString('utf8').split(/\r?\n/).filter(Boolean)) {
-    const separator = line.indexOf(' ');
-    const factsText = separator >= 0 ? line.slice(0, separator) : '';
-    const listedName = separator >= 0 ? line.slice(separator + 1).trim() : line.trim();
-    const facts = Object.fromEntries(factsText.split(';').filter(Boolean).map(part => {
-      const at = part.indexOf('='); return at < 0 ? [part, ''] : [part.slice(0, at).toLowerCase(), part.slice(at + 1)];
-    }));
-    if (['dir', 'cdir', 'pdir'].includes(String(facts.type || '').toLowerCase())) continue;
-    const listedBaseName = listedName.split('/').at(-1)?.trim();
-    if (!listedBaseName || listedBaseName === '.' || listedBaseName === '..' || /[\\\0]/.test(listedBaseName)) continue;
-    let name;
-    try { name = safeName(listedBaseName); } catch { continue; }
-    if (!/\.vol$/i.test(name)) continue;
-    files.set(name, { name, modifiedAt: facts.modify ? `${facts.modify.slice(0, 4)}-${facts.modify.slice(4, 6)}-${facts.modify.slice(6, 8)}T${facts.modify.slice(8, 10)}:${facts.modify.slice(10, 12)}:${facts.modify.slice(12, 14)}Z` : null, size: Number.isFinite(Number(facts.size)) ? Number(facts.size) : null });
-  }
-  return [...files.values()];
-}
-
-function latestFiles(files, suffix, limit = keepFiles) {
-  const matches = files.filter(file => file.name.toLowerCase().endsWith(suffix.toLowerCase()));
-  matches.sort((a, b) => {
-    const aTime = Date.parse(a.modifiedAt || ''); const bTime = Date.parse(b.modifiedAt || '');
-    if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return bTime - aTime;
-    return b.name.localeCompare(a.name);
-  });
-  return matches.slice(0, limit);
-}
-
-function latestFile(files, suffix) {
-  return latestFiles(files, suffix, 1)[0] || null;
-}
-
-async function pollChapeco() {
-  status.chapeco.lastChecked = new Date().toISOString();
-  if (!ftpPassword) throw new Error('FTP_PASS não está configurada.');
-  const ftp = await openFtp();
-  try {
-    const files = await listFtpFiles(ftp);
-    const recentFiles = latestFiles(files, 'dBZ.vol', keepFiles);
-    const latest = recentFiles[0];
-    if (!latest) throw new Error('Nenhum arquivo dBZ.vol foi encontrado no FTP.');
-    status.chapeco.latestRemote = latest.name;
-    for (const file of recentFiles) {
-      const destination = path.join(sourceDirs.chapeco, safeName(file.name));
-      let localInfo = null;
-      try { localInfo = await stat(destination); } catch {}
-      const remoteTimestamp = Date.parse(file.modifiedAt || '');
-      const changed = !localInfo
-        || (file.size !== null && localInfo.size !== file.size)
-        || (Number.isFinite(remoteTimestamp) && Math.abs(localInfo.mtimeMs - remoteTimestamp) >= 1000);
-      if (changed) {
-        await saveAtomically('chapeco', file.name, target => ftp.download(file.name, target), file.size, file.modifiedAt);
-      }
-    }
-    await cleanOldFiles('chapeco', '.vol');
-    status.chapeco.lastSuccess = new Date().toISOString();
-    status.chapeco.error = null;
-  } finally { ftp.close(); }
 }
 
 async function getServiceAccount() {
@@ -384,13 +365,10 @@ async function getHistoryCatalog(source, day) {
 
   let files;
   if (source === 'chapeco') {
-    if (!ftpPassword) throw new Error('Configure FTP_PASS para consultar o hist\u00f3rico de Chapec\u00f3.');
+    if (!ftpPassword) throw new Error('Configure FTP_PASS para consultar o histórico de Chapecó.');
     const ftp = await openFtp();
-    try {
-      files = (await listFtpFiles(ftp))
-        .filter(file => file.name.toLowerCase().endsWith('dbz.vol'))
-        .map(file => ({ ...file, source, objectName: file.name }));
-    } finally { ftp.close(); }
+    try { files = (await listFtpFiles(ftp)).filter(file => isSupportedChapecoFile(file.name)).map(file => ({ ...file, source, objectName: file.name })); }
+    finally { ftp.close(); }
   } else {
     files = (await listPoaObjects(range.utcDays)).map(object => ({
       name: safeName(object.name), objectName: object.name,
@@ -426,6 +404,7 @@ async function resolveHistoricalRadarFile(source, day, filename) {
   if (!changed) return destination;
 
   if (source === 'chapeco') {
+    if (!ftpPassword) throw new Error('Configure FTP_PASS para consultar o histórico de Chapecó.');
     const ftp = await openFtp();
     try { await saveAtomically(source, file.name, target => ftp.download(file.objectName, target), file.size, file.modifiedAt); }
     finally { ftp.close(); }
@@ -447,9 +426,14 @@ async function pollPoa() {
   for (const object of objects.slice(0, keepFiles)) {
     const name = safeName(object.name);
     const destination = path.join(sourceDirs.poa, name);
-    let exists = false;
-    try { exists = (await stat(destination)).size > 0; } catch {}
-    if (!exists) {
+    let localInfo = null;
+    try { localInfo = await stat(destination); } catch {}
+    const remoteTimestamp = Date.parse(object.updated || '');
+    const changed = !localInfo
+      || !localInfo.size
+      || (object.size !== undefined && localInfo.size !== Number(object.size))
+      || (Number.isFinite(remoteTimestamp) && Math.abs(localInfo.mtimeMs - remoteTimestamp) >= 1000);
+    if (changed) {
       const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(gcsBucket)}/o/${encodeURIComponent(object.name)}?alt=media`;
       await saveAtomically('poa', name, async target => {
         const response = await gcsRequest(url);
@@ -461,6 +445,31 @@ async function pollPoa() {
   await cleanOldFiles('poa', '.hdf5');
   status.poa.lastSuccess = new Date().toISOString();
   status.poa.error = null;
+}
+
+async function pollChapeco() {
+  status.chapeco.lastChecked = new Date().toISOString();
+  if (!ftpPassword) throw new Error('FTP_PASS não está configurada.');
+  const ftp = await openFtp();
+  try {
+    const recentFiles = latestChapecoFiles((await listFtpFiles(ftp)).filter(file => isSupportedChapecoFile(file.name)));
+    const latest = recentFiles[0];
+    if (!latest) throw new Error('Nenhum produto Rainbow suportado foi encontrado no FTP de Chapecó.');
+    status.chapeco.latestRemote = recentFiles.find(file => /dbz\.vol$/i.test(file.name))?.name || latest.name;
+    for (const file of recentFiles) {
+      const destination = path.join(sourceDirs.chapeco, safeName(file.name));
+      let localInfo = null;
+      try { localInfo = await stat(destination); } catch {}
+      const remoteTimestamp = Date.parse(file.modifiedAt || '');
+      const changed = !localInfo
+        || (file.size !== null && localInfo.size !== file.size)
+        || (Number.isFinite(remoteTimestamp) && Math.abs(localInfo.mtimeMs - remoteTimestamp) >= 1000);
+      if (changed) await saveAtomically('chapeco', file.name, target => ftp.download(file.name, target), file.size, file.modifiedAt);
+    }
+    await cleanOldFiles('chapeco', '.vol');
+    status.chapeco.lastSuccess = new Date().toISOString();
+    status.chapeco.error = null;
+  } finally { ftp.close(); }
 }
 
 async function runWorker(source, poll) {

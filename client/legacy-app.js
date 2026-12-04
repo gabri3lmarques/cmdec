@@ -1,55 +1,12 @@
-const nativeFetch = window.fetch.bind(window);
-    window.fetch = async (...args) => {
-      const response = await nativeFetch(...args);
-      const requestUrl = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
-      if (response.status === 401 && !requestUrl.includes('/api/auth/')) location.replace('/login');
-      return response;
-    };
     const status = document.querySelector('#status');
-    const logoutButton = document.querySelector('#logout-button');
     const ingestStatus = document.querySelector('#ingest-status');
-    const notificationToggle = document.querySelector('#notification-toggle');
-    const kmlDocumentName = document.querySelector('#kml-document-name');
-    const exportKmlButton = document.querySelector('#export-kml');
-    const clearKmlButton = document.querySelector('#clear-kml');
-    const kmlPersistenceStatus = document.querySelector('#kml-persistence-status');
-    const alertLevelSelect = document.querySelector('#alert-level');
-    const alertCategorySelect = document.querySelector('#alert-category');
-    const alertEventSelect = document.querySelector('#alert-event');
-    const alertLocationInput = document.querySelector('#alert-location');
-    const alertStartTimeInput = document.querySelector('#alert-start-time');
-    const alertEndTimeInput = document.querySelector('#alert-end-time');
-    const alertMessage = document.querySelector('#alert-message');
-    const alertGenerateButton = document.querySelector('#alert-generate');
-    const alertSaveButton = document.querySelector('#alert-save');
-    const alertCopyButton = document.querySelector('#alert-copy');
-    const alertCopyStatus = document.querySelector('#alert-copy-status');
-    let activeAlertLayer = null;
-    let activeAlertDraft = null;
-    let alertDialogIsOpen = false;
 
-    const map = L.map('map', { zoomControl: false, attributionControl: false, scrollWheelZoom: true }).setView([-29.2, -52.2], 6);
+    const map = L.map('map', { zoomControl: false, attributionControl: false, scrollWheelZoom: true }).setView([-30.08, -51.19], 7);
     L.control.attribution({ position: 'bottomleft' }).addTo(map);
     window.addEventListener('radar-map-zoom', event => {
       if (event.detail?.delta > 0) map.zoomIn();
       else if (event.detail?.delta < 0) map.zoomOut();
     });
-    map.on(L.Draw.Event.CREATED, event => {
-      event.layer.setStyle(kmlDrawStyle);
-      event.layer.kmlName = `Área ${editableAreas.getLayers().length + 1}`;
-      editableAreas.addLayer(event.layer);
-      attachKmlDeleteHandle(event.layer);
-      renderKmlAreaList();
-      void persistKmlArea(event.layer).catch(showKmlPersistenceError);
-    });
-    map.on(L.Draw.Event.EDITED, event => {
-      event.layers.eachLayer(layer => scheduleKmlAreaSave(layer));
-      editableAreas.eachLayer(layer => {
-        syncKmlAlertMarker(layer);
-      });
-      renderKmlAreaList();
-    });
-    map.on(L.Draw.Event.DELETED, renderKmlAreaList);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -57,157 +14,22 @@ const nativeFetch = window.fetch.bind(window);
     map.createPane('radarPane');
     map.getPane('radarPane').style.zIndex = 450;
     map.getPane('radarPane').style.pointerEvents = 'none';
-    map.createPane('stateBoundaryPane');
-    map.getPane('stateBoundaryPane').style.zIndex = 440;
-    map.createPane('drawingPane');
-    map.getPane('drawingPane').style.zIndex = 520;
-    const editableAreas = L.featureGroup().addTo(map);
-    function getKmlAreaCenter(layer) {
-      let center = layer.getBounds().getCenter();
-      if (layer._map && typeof layer.getCenter === 'function') {
-        try { center = layer.getCenter(); } catch { /* Keep the bounds center when the layer has no calculated center. */ }
-      }
-      return center;
-    }
-    function publishKmlContextTarget(layer, originalEvent) {
-      window.dispatchEvent(new CustomEvent('radar-kml-context-target', { detail: { layer } }));
-      if (originalEvent) L.DomEvent.stop(originalEvent);
-      const container = map.getContainer();
-      const bounds = container.getBoundingClientRect();
-      const point = map.latLngToContainerPoint(getKmlAreaCenter(layer));
-      map.getContainer().dispatchEvent(new MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        button: 2,
-        buttons: 2,
-        clientX: bounds.left + point.x,
-        clientY: bounds.top + point.y
-      }));
-    }
-    function publishKmlAreaHover(layer, active) {
-      layer.kmlHovered = Boolean(active);
-      syncKmlAreaOutline(layer);
-      window.dispatchEvent(new CustomEvent('radar-kml-area-hover', {
-        detail: { id: layer._leaflet_id, layer, active: Boolean(active) }
-      }));
-    }
-    window.addEventListener('radar-kml-area-hover', event => {
-      const { layer, active } = event.detail || {};
-      if (!layer || !editableAreas.hasLayer(layer)) return;
-      layer.kmlPanelHovered = Boolean(active);
-      syncKmlAreaOutline(layer);
-    });
-    window.addEventListener('radar-kml-context-open', event => {
-      const layer = event.detail?.layer;
-      if (layer && editableAreas.hasLayer(layer)) publishKmlContextTarget(layer);
-    });
-    window.addEventListener('radar-kml-context-state', event => {
-      const { layer, active } = event.detail || {};
-      if (!layer || !editableAreas.hasLayer(layer)) return;
-      layer.kmlContextActive = Boolean(active);
-      syncKmlAreaOutline(layer);
-    });
-    window.addEventListener('radar-kml-context-action', event => {
-      const { action, layer } = event.detail || {};
-      if (!layer || !editableAreas.hasLayer(layer)) return;
-      if (action === 'delete-area') void deleteKmlArea(layer).then(renderKmlAreaList).catch(showKmlPersistenceError);
-      else if (action === 'edit-polygon') toggleKmlPolygonEditing(layer);
-      else if (action === 'download-kml') {
-        try { downloadKml(layer); }
-        catch (error) { status.textContent = `Não foi possível gerar o KML: ${error.message}`; }
-      }
-      else if (action === 'create-alert') openKmlAlertDialog(layer, 'create');
-      else if (action === 'edit-alert') openKmlAlertDialog(layer, 'edit');
-      else if (action === 'view-alert') openKmlAlertDialog(layer, 'view');
-    });
-    const rsBorderOpacity = document.getElementById('rs-border-opacity');
-    const rsBorderOpacityLabel = document.getElementById('rs-border-opacity-label');
-    let rsBoundaryLayer = null;
-    rsBorderOpacity.addEventListener('input', () => {
-      const opacity = Number(rsBorderOpacity.value) / 100;
-      rsBorderOpacityLabel.textContent = `Opacidade da borda · ${rsBorderOpacity.value}%`;
-      rsBoundaryLayer?.setStyle({ opacity });
-    });
-    fetch('https://cdn.jsdelivr.net/gh/henriquemalvar/br-geojson@main/dist/estados.geojson')
+    map.createPane('rsBoundaryPane');
+    map.getPane('rsBoundaryPane').style.zIndex = 470;
+    map.getPane('rsBoundaryPane').style.pointerEvents = 'none';
+    const rsBoundaryLayer = L.geoJSON(null, {
+      pane: 'rsBoundaryPane',
+      style: { color: '#ffffff', weight: 2, opacity: 0.5, fill: false, fillOpacity: 0 },
+      interactive: false
+    }).addTo(map);
+    const rsBoundaryQuery = new URLSearchParams({ formato: 'application/vnd.geo+json', qualidade: 'maxima' });
+    fetch(`https://servicodados.ibge.gov.br/api/v3/malhas/estados/43?${rsBoundaryQuery}`)
       .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok) throw new Error(`IBGE respondeu HTTP ${response.status}`);
         return response.json();
       })
-      .then(geojson => {
-        const state = {
-          type: 'FeatureCollection',
-          features: geojson.features.filter(feature => feature.properties?.sigla === 'RS')
-        };
-        if (!state.features.length) throw new Error('Limite do RS não encontrado');
-        rsBoundaryLayer = L.geoJSON(state, {
-          pane: 'stateBoundaryPane',
-          attribution: 'Limite estadual: IBGE, via br-geojson',
-          style: () => ({ color: '#007aff', weight: 3, opacity: Number(rsBorderOpacity.value) / 100, fillOpacity: 0 })
-        }).addTo(map);
-      })
-      .catch(error => console.warn('Não foi possível carregar o limite do Rio Grande do Sul:', error));
-    const kmlDrawStyle = { pane: 'drawingPane', color: '#f28c00', weight: 2, opacity: 1, fillColor: '#d49696', fillOpacity: 0 };
-    const kmlEditStyle = { ...kmlDrawStyle, color: '#007aff', fillColor: '#007aff' };
-    function getKmlAreaStyle(layer) {
-      const alertColors = { amarelo: '#ffd400', laranja: '#f28c00', vermelho: '#ea4343' };
-      const color = alertColors[layer.kmlAlert?.level];
-      return color ? { ...kmlDrawStyle, color } : kmlDrawStyle;
-    }
-    function syncKmlAreaOutline(layer) {
-      if (layer.kmlEditing) {
-        layer.setStyle(kmlEditStyle);
-      } else if (layer.kmlContextActive) {
-        layer.setStyle({ ...getKmlAreaStyle(layer), color: '#007aff', weight: 3 });
-      } else if (layer.kmlHovered || layer.kmlPanelHovered) {
-        layer.setStyle({ ...getKmlAreaStyle(layer), color: '#69aaff', weight: 3 });
-      } else {
-        layer.setStyle(getKmlAreaStyle(layer));
-      }
-    }
-    const polygonPreviewStyle = { ...kmlDrawStyle, color: '#007aff', fillColor: '#007aff' };
-    const polygonVertexIcon = L.divIcon({
-      className: 'leaflet-div-icon leaflet-editing-icon radar-polygon-vertex',
-      iconSize: [10, 10],
-      iconAnchor: [5, 5]
-    });
-    L.drawLocal.draw.toolbar.buttons.polygon = 'Desenhar polígono';
-    L.drawLocal.edit.toolbar.buttons.edit = 'Editar áreas';
-    L.drawLocal.edit.toolbar.buttons.remove = 'Remover áreas';
-    L.drawLocal.draw.handlers.polygon.tooltip.start = 'Clique para iniciar o polígono.';
-    L.drawLocal.draw.handlers.polygon.tooltip.cont = 'Clique para continuar.';
-    L.drawLocal.draw.handlers.polygon.tooltip.end = 'Clique no primeiro ponto para fechar.';
-    let polygonCreateButton = null;
-    const polygonDrawOptions = {
-      allowIntersection: false, showArea: true, metric: true,
-      shapeOptions: polygonPreviewStyle, icon: polygonVertexIcon
-    };
-    const polygonDrawHandler = new L.Draw.Polygon(map, polygonDrawOptions);
-    const syncPolygonCreateButton = () => {
-      polygonCreateButton?.setAttribute('aria-pressed', String(polygonDrawHandler.enabled()));
-    };
-    polygonDrawHandler.on('enabled disabled', syncPolygonCreateButton);
-    const polygonCreateControl = L.control({ position: 'topright' });
-    polygonCreateControl.onAdd = () => {
-      const button = L.DomUtil.create('button', 'polygon-create-control');
-      button.type = 'button';
-      button.setAttribute('aria-label', 'Criar novo polígono');
-      button.setAttribute('data-tooltip', 'Criar polígono');
-      button.setAttribute('aria-pressed', 'false');
-      button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-      polygonCreateButton = button;
-      L.DomEvent.disableClickPropagation(button);
-      L.DomEvent.disableScrollPropagation(button);
-      L.DomEvent.on(button, 'click', event => {
-        L.DomEvent.stop(event);
-        if (polygonDrawHandler.enabled()) polygonDrawHandler.disable();
-        else polygonDrawHandler.enable();
-        syncPolygonCreateButton();
-      });
-      syncPolygonCreateButton();
-      return button;
-    };
-    polygonCreateControl.addTo(map);
+      .then(geojson => rsBoundaryLayer.addData(geojson))
+      .catch(error => console.warn('Não foi possível carregar o limite estadual do RS:', error));
     const radarStates = new Map();
     function publishRadarStates() {
       const cards = [...radarStates.values()].map(state => ({
@@ -232,6 +54,7 @@ const nativeFetch = window.fetch.bind(window);
       const state = radarStates.get(key);
       if (!state) return;
       if (control === 'field') {
+        if (key === 'chapeco') { void selectChapecoField(state, value); return; }
         state.selectedField = value;
         void renderRadarOverlay(state);
       } else if (control === 'elevation') {
@@ -252,149 +75,17 @@ const nativeFetch = window.fetch.bind(window);
     };
     let remoteFilesById = new Map();
     let refreshBusy = false;
-    const NOTIFICATION_STORAGE_KEY = 'cmdec.radar.notifications.v1';
-    const RADAR_SEEN_STORAGE_KEY = 'cmdec.radar.latest-seen.v1';
-    const NOTIFICATION_INITIALIZED_KEY = 'cmdec.radar.notifications-initialized.v1';
-
-    function readLocalJson(key, fallback) {
-      try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
-      catch { return fallback; }
-    }
-
-    let radarNotifications = readLocalJson(NOTIFICATION_STORAGE_KEY, []);
-    radarNotifications = Array.isArray(radarNotifications)
-      ? radarNotifications.filter(item => item && typeof item.id === 'string' && ['chapeco', 'poa'].includes(item.source)).slice(0, 5)
-      : [];
-    let lastSeenRadarUpdates = readLocalJson(RADAR_SEEN_STORAGE_KEY, {});
-    if (!lastSeenRadarUpdates || typeof lastSeenRadarUpdates !== 'object' || Array.isArray(lastSeenRadarUpdates)) lastSeenRadarUpdates = {};
-    let notificationsInitialized = readLocalJson(NOTIFICATION_INITIALIZED_KEY, false) === true;
-
-    function saveRadarNotifications() {
-      try {
-        localStorage.setItem(NOTIFICATION_STORAGE_KEY, JSON.stringify(radarNotifications));
-        localStorage.setItem(RADAR_SEEN_STORAGE_KEY, JSON.stringify(lastSeenRadarUpdates));
-        localStorage.setItem(NOTIFICATION_INITIALIZED_KEY, JSON.stringify(notificationsInitialized));
-      } catch { /* A centralização segue funcionando durante a sessão sem armazenamento local. */ }
-    }
-
-    function formatRadarNotificationTime(value) {
-      const date = new Date(value);
-      if (!Number.isFinite(date.getTime())) return 'Horário indisponível';
-      const time = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      const day = date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-      return `Última atualização · ${time} · ${day}`;
-    }
-
-    function showRadarUpdateToast(sources) {
-      const labels = [...sources].map(source => source === 'poa' ? 'POA' : 'Chapecó');
-      const message = labels.length > 1 ? `Radares ${labels.join(' e ')} atualizados` : `Radar ${labels[0]} atualizado`;
-      window.dispatchEvent(new CustomEvent('radar-update-toast', { detail: { message } }));
-    }
-
-    function renderNotificationCenter() {
-      window.dispatchEvent(new CustomEvent('radar-notifications-changed', {
-        detail: {
-          items: radarNotifications.map(item => ({
-            ...item,
-            time: formatRadarNotificationTime(item.modifiedAt).replace('Última atualização · ', '')
-          }))
-        }
-      }));
-    }
-
-    function radarFileUpdateId(file) {
-      return `${file.source}|${file.name}|${file.modifiedAt || ''}|${file.size ?? ''}`;
-    }
-
-    function updateRadarNotifications(files) {
-      const recentFiles = files.filter(file => ['chapeco', 'poa'].includes(file.source))
-        .sort((a, b) => (Date.parse(b.modifiedAt) || 0) - (Date.parse(a.modifiedAt) || 0));
-      if (!recentFiles.length) return;
-
-      if (!notificationsInitialized) {
-        const initialItems = recentFiles.slice(0, 5).map(file => ({
-          id: radarFileUpdateId(file), source: file.source,
-          modifiedAt: file.modifiedAt || new Date().toISOString(), read: true
-        }));
-        const initialIds = new Set(initialItems.map(item => item.id));
-        radarNotifications = [...initialItems, ...radarNotifications.filter(item => !initialIds.has(item.id))].slice(0, 5);
-        for (const source of Object.keys(sourceConfigs)) {
-          const latest = recentFiles.find(file => file.source === source);
-          if (latest) lastSeenRadarUpdates[source] = radarFileUpdateId(latest);
-        }
-        notificationsInitialized = true;
-        saveRadarNotifications();
-        renderNotificationCenter();
-        return;
-      }
-
-      let changed = false;
-      const updatedSources = new Set();
-      for (const source of Object.keys(sourceConfigs)) {
-        const sourceFiles = recentFiles.filter(file => file.source === source);
-        const latest = sourceFiles[0];
-        if (!latest) continue;
-        const latestId = radarFileUpdateId(latest);
-        const seenId = lastSeenRadarUpdates[source];
-        if (seenId === latestId) continue;
-        const seenIndex = sourceFiles.findIndex(file => radarFileUpdateId(file) === seenId);
-        const newFiles = seenIndex > 0 ? sourceFiles.slice(0, seenIndex).reverse() : [latest];
-        for (const file of newFiles) {
-          const id = radarFileUpdateId(file);
-          if (radarNotifications.some(item => item.id === id)) continue;
-          radarNotifications.unshift({
-            id, source, modifiedAt: file.modifiedAt || new Date().toISOString(), read: false
-          });
-          updatedSources.add(source);
-          changed = true;
-        }
-        lastSeenRadarUpdates[source] = latestId;
-      }
-      radarNotifications.sort((a, b) => (Date.parse(b.modifiedAt) || 0) - (Date.parse(a.modifiedAt) || 0));
-      radarNotifications = radarNotifications.slice(0, 5);
-      saveRadarNotifications();
-      if (changed) {
-        renderNotificationCenter();
-        showRadarUpdateToast(updatedSources);
-      }
-    }
-
-    notificationToggle.addEventListener('click', () => {
-      radarNotifications = radarNotifications.map(item => ({ ...item, read: true }));
-      saveRadarNotifications();
-      renderNotificationCenter();
-    });
-    window.addEventListener('radar-notifications-opened', () => {
-      radarNotifications = radarNotifications.map(item => ({ ...item, read: true }));
-      saveRadarNotifications();
-      renderNotificationCenter();
-    });
-    window.addEventListener('radar-notification-delete', event => {
-      radarNotifications = radarNotifications.filter(item => item.id !== event.detail?.id);
-      saveRadarNotifications();
-      renderNotificationCenter();
-    });
-    renderNotificationCenter();
-
     const palette = [
       [-10, [38, 55, 70]], [0, [38, 75, 145]], [10, [24, 105, 210]],
       [20, [19, 184, 209]], [30, [25, 166, 74]], [40, [229, 216, 32]],
       [50, [237, 132, 32]], [60, [213, 44, 38]], [70, [229, 70, 193]]
     ];
-
-    function findBytes(bytes, text, from = 0) {
-      const needle = new TextEncoder().encode(text);
-      outer: for (let i = from; i <= bytes.length - needle.length; i++) {
-        for (let j = 0; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
-        return i;
-      }
-      return -1;
-    }
-
-    function attr(element, name, fallback = null) {
-      const value = element?.getAttribute(name);
-      return value === null || value === '' ? fallback : value;
-    }
+    const rainbowProducts = {
+      dbz: { field: 'dBZ', palette: 0 }, dbuz: { field: 'dBuZ', palette: 0 },
+      kdp: { field: 'KDP', palette: 5 }, phidp: { field: 'PhiDP', palette: 2 },
+      uphidp: { field: 'uPhiDP', palette: 2 }, rhohv: { field: 'RhoHV', palette: 3 },
+      v: { field: 'V', palette: 1 }, w: { field: 'W', palette: 4 }, zdr: { field: 'ZDR', palette: 6 }
+    };
 
     function radarCoordinates(latitude, longitude) {
       if (latitude === null || latitude === undefined || latitude === '' || longitude === null || longitude === undefined || longitude === '') return null;
@@ -404,14 +95,37 @@ const nativeFetch = window.fetch.bind(window);
       return { latitude: lat, longitude: lon };
     }
 
+    function h5Attribute(object, name, fallback = null) {
+      const value = object?.attrs?.[name]?.value;
+      return value === undefined || value === null ? fallback : value;
+    }
+
+    function numeric(value) {
+      return typeof value === 'bigint' ? Number(value) : Number(value);
+    }
+
+    function sortedDatasetNames(names, prefix) {
+      return names.filter(name => new RegExp(`^${prefix}\\d+$`).test(name)).sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
+    }
+
+    function findBytes(bytes, text) {
+      const needle = new TextEncoder().encode(text);
+      outer: for (let i = 0; i <= bytes.length - needle.length; i++) {
+        for (let j = 0; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
+        return i;
+      }
+      return -1;
+    }
+
+    function attr(node, name) { return node?.getAttribute(name); }
+
     function headerNumber(slice, pargroup, name, fallback) {
       const value = slice.querySelector(name)?.textContent || pargroup.querySelector(name)?.textContent;
       return value ? Number(value) : fallback;
     }
 
-    async function readBlob(bytes, blobId) {
-      const marker = `<BLOB blobid="${blobId}"`;
-      const start = findBytes(bytes, marker);
+    async function readRainbowBlob(bytes, blobId) {
+      const start = findBytes(bytes, `<BLOB blobid="${blobId}"`);
       if (start < 0) throw new Error(`Bloco binário ${blobId} não encontrado.`);
       let end = start;
       while (end < bytes.length && bytes[end] !== 62) end++;
@@ -445,74 +159,71 @@ const nativeFetch = window.fetch.bind(window);
       const volume = doc.documentElement;
       const scan = volume.querySelector('scan');
       const pargroup = scan?.querySelector('pargroup');
-      const sliceNodes = [...(scan?.children || [])].filter(node => node.tagName === 'slice');
-      if (!sliceNodes.length) throw new Error('Este volume não contém cortes de elevação.');
+      const slices = [...(scan?.children || [])].filter(node => node.tagName === 'slice');
+      if (!slices.length) throw new Error('Este volume não contém cortes de elevação.');
 
       const parsed = [];
-      for (let i = 0; i < sliceNodes.length; i++) {
-        const slice = sliceNodes[i];
+      for (let index = 0; index < slices.length; index++) {
+        const slice = slices[index];
         const data = slice.querySelector('slicedata');
         const raw = data?.querySelector('rawdata');
-        if (!raw || attr(raw, 'type') !== 'dBZ') continue;
+        if (!raw) continue;
+        const product = rainbowProducts[String(attr(raw, 'type') || '').toLowerCase()];
+        if (!product) continue;
         const rays = Number(attr(raw, 'rays'));
         const bins = Number(attr(raw, 'bins'));
         const depth = Number(attr(raw, 'depth'));
-        if (depth !== 8) throw new Error(`O corte ${i + 1} usa ${depth} bits; este visualizador básico espera 8 bits.`);
-        const dataBytes = await readBlob(bytes, attr(raw, 'blobid'));
-        if (dataBytes.length < rays * bins) throw new Error(`Dados incompletos no corte ${i + 1}.`);
-        const angleNodes = [...data.querySelectorAll('rayinfo')];
-        const startNode = angleNodes.find(node => attr(node, 'refid') === 'startangle');
-        const stopNode = angleNodes.find(node => attr(node, 'refid') === 'stopangle');
-        if (!startNode || !stopNode) throw new Error(`Ângulos do corte ${i + 1} não encontrados.`);
-        const startBytes = await readBlob(bytes, attr(startNode, 'blobid'));
-        const stopBytes = await readBlob(bytes, attr(stopNode, 'blobid'));
-        const starts = new DataView(startBytes.buffer, startBytes.byteOffset, startBytes.byteLength);
-        const stops = new DataView(stopBytes.buffer, stopBytes.byteOffset, stopBytes.byteLength);
+        if (!rays || !bins) throw new Error(`Dimensões inválidas no corte ${index + 1}.`);
+        if (![8, 16].includes(depth)) throw new Error(`O corte ${index + 1} usa ${depth} bits; este visualizador aceita 8 ou 16 bits.`);
+        const encodedValues = await readRainbowBlob(bytes, attr(raw, 'blobid'));
+        const expectedValues = rays * bins;
+        if (encodedValues.length < expectedValues * depth / 8) throw new Error(`Dados incompletos no corte ${index + 1}.`);
+        let values = encodedValues;
+        if (depth === 16) {
+          const view = new DataView(encodedValues.buffer, encodedValues.byteOffset, encodedValues.byteLength);
+          values = new Uint16Array(expectedValues);
+          for (let valueIndex = 0; valueIndex < expectedValues; valueIndex++) values[valueIndex] = view.getUint16(valueIndex * 2, false);
+        }
+        const rayInfo = [...data.querySelectorAll('rayinfo')];
+        const startNode = rayInfo.find(node => attr(node, 'refid') === 'startangle');
+        const stopNode = rayInfo.find(node => attr(node, 'refid') === 'stopangle');
+        if (!startNode || !stopNode) throw new Error(`Ângulos do corte ${index + 1} não encontrados.`);
+        const starts = await readRainbowBlob(bytes, attr(startNode, 'blobid'));
+        const stops = await readRainbowBlob(bytes, attr(stopNode, 'blobid'));
+        const startView = new DataView(starts.buffer, starts.byteOffset, starts.byteLength);
+        const stopView = new DataView(stops.buffer, stops.byteOffset, stops.byteLength);
         const angles = new Float32Array(rays);
         for (let ray = 0; ray < rays; ray++) {
-          let a = starts.getUint16(ray * 2, false) * 360 / 65536;
-          let b = stops.getUint16(ray * 2, false) * 360 / 65536;
+          let a = startView.getUint16(ray * 2, false) * 360 / 65536;
+          let b = stopView.getUint16(ray * 2, false) * 360 / 65536;
           if (b < a && a - b > 180) b += 360;
           angles[ray] = ((a + b) / 2) % 360;
         }
+        const min = Number(attr(raw, 'min'));
+        const max = Number(attr(raw, 'max'));
+        const scale = (max - min) / (2 ** depth - 2);
         parsed.push({
-          index: i,
-          angle: Number(attr(slice, 'posangle', slice.querySelector('posangle')?.textContent)),
-          fields: {
-            dBZ: {
-              rays, bins, values: dataBytes.subarray(0, rays * bins), angles,
-              scale: (Number(attr(raw, 'max')) - Number(attr(raw, 'min'))) / (2 ** depth - 2),
-              offset: Number(attr(raw, 'min')) - (Number(attr(raw, 'max')) - Number(attr(raw, 'min'))) / (2 ** depth - 2),
-              nodata: 0, undetect: 0,
-              stepKm: headerNumber(slice, pargroup, 'rangestep', 0.25),
-              startKm: headerNumber(slice, pargroup, 'start_range', 0)
-            }
-          }
+          index,
+          angle: Number(attr(slice, 'posangle') || slice.querySelector('posangle')?.textContent),
+          fields: { [product.field]: {
+            rays, bins, values: values.subarray(0, rays * bins), angles,
+            scale, offset: min - scale,
+            nodata: Number(attr(raw, 'nodata') ?? 0), undetect: Number(attr(raw, 'undetect') ?? 0),
+            palette: product.palette,
+            stepKm: headerNumber(slice, pargroup, 'rangestep', 0.25),
+            startKm: headerNumber(slice, pargroup, 'start_range', 0)
+          } }
         });
       }
-      if (!parsed.length) throw new Error('Não encontrei dados dBZ neste volume.');
+      if (!parsed.length) throw new Error('Não encontrei um produto Rainbow suportado neste volume.');
+      const fields = [...new Set(parsed.flatMap(sweep => Object.keys(sweep.fields)))];
       const sensor = volume.querySelector('sensorinfo');
       const latitude = sensor?.querySelector('lat')?.textContent?.trim() ?? sensor?.getAttribute('lat');
       const longitude = sensor?.querySelector('lon')?.textContent?.trim() ?? sensor?.getAttribute('lon');
       return {
-        parsed,
-        fields: ['dBZ'],
-        location: radarCoordinates(latitude, longitude),
-        info: [sensor?.getAttribute('name') || 'Radar', scan.getAttribute('datetimehighaccuracy') || scan.getAttribute('date')].filter(Boolean).join(' · ')
+        parsed, fields, location: radarCoordinates(latitude, longitude),
+        info: [sensor?.getAttribute('name') || 'Chapecó', scan.getAttribute('datetimehighaccuracy') || scan.getAttribute('date')].filter(Boolean).join(' · ')
       };
-    }
-
-    function h5Attribute(object, name, fallback = null) {
-      const value = object?.attrs?.[name]?.value;
-      return value === undefined || value === null ? fallback : value;
-    }
-
-    function numeric(value) {
-      return typeof value === 'bigint' ? Number(value) : Number(value);
-    }
-
-    function sortedDatasetNames(names, prefix) {
-      return names.filter(name => new RegExp(`^${prefix}\\d+$`).test(name)).sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
     }
 
     async function parseOdimH5(file) {
@@ -617,7 +328,6 @@ const nativeFetch = window.fetch.bind(window);
     }
 
     const RADAR_EARTH_RADIUS_M = 6371008.8;
-    const RADAR_RASTER_SIZE = 800;
 
     function buildRayLookup(sweep) {
       const lookup = new Uint16Array(1440);
@@ -634,8 +344,7 @@ const nativeFetch = window.fetch.bind(window);
       return lookup;
     }
 
-    async function createGeoreferencedRaster(sweep, location, state, generation) {
-      const size = RADAR_RASTER_SIZE;
+    function radarBounds(sweep, location) {
       const latitude = location.latitude * Math.PI / 180;
       const maxRangeKm = sweep.startKm + sweep.bins * sweep.stepKm;
       const maxRangeM = maxRangeKm * 1000;
@@ -646,71 +355,193 @@ const nativeFetch = window.fetch.bind(window);
       const north = Math.min(85, location.latitude + latDelta);
       const west = location.longitude - lonDelta;
       const east = location.longitude + lonDelta;
-      const northMercator = Math.log(Math.tan(Math.PI / 4 + north * Math.PI / 360));
-      const southMercator = Math.log(Math.tan(Math.PI / 4 + south * Math.PI / 360));
-      const imageCanvas = document.createElement('canvas');
-      imageCanvas.width = size;
-      imageCanvas.height = size;
-      const imageContext = imageCanvas.getContext('2d', { willReadFrequently: false });
-      const image = imageContext.createImageData(size, size);
-      const pixels = image.data;
-      const radiansPerDegree = Math.PI / 180;
-      const eastByColumn = new Float32Array(size);
-      const northByRow = new Float32Array(size);
-      const cosRadarLatitude = Math.cos(latitude);
-      for (let x = 0; x < size; x++) {
-        const lon = west + (x + 0.5) / size * (east - west);
-        eastByColumn[x] = (lon - location.longitude) * radiansPerDegree * RADAR_EARTH_RADIUS_M * cosRadarLatitude;
-      }
-      for (let y = 0; y < size; y++) {
-        const mercatorY = northMercator + (y + 0.5) / size * (southMercator - northMercator);
-        const rowLatitude = (2 * Math.atan(Math.exp(mercatorY)) - Math.PI / 2) * 180 / Math.PI;
-        northByRow[y] = (rowLatitude - location.latitude) * radiansPerDegree * RADAR_EARTH_RADIUS_M;
-      }
-
-      const rayLookup = buildRayLookup(sweep);
-      for (let y = 0; y < size; y++) {
-        const northing = northByRow[y];
-        for (let x = 0; x < size; x++) {
-          const easting = eastByColumn[x];
-          const distance = Math.hypot(easting, northing);
-          if (distance > maxRangeM) continue;
-          const bin = Math.floor((distance / 1000 - sweep.startKm) / sweep.stepKm);
-          if (bin < 0 || bin >= sweep.bins) continue;
-          let bearing = Math.atan2(easting, northing) * 180 / Math.PI;
-          if (bearing < 0) bearing += 360;
-          const ray = rayLookup[Math.round(bearing * 4) % rayLookup.length];
-          const raw = sweep.values[ray * sweep.bins + bin];
-          if (raw === sweep.nodata || raw === sweep.undetect) continue;
-          const [red, green, blue] = colorFor(raw * sweep.scale + sweep.offset);
-          const pixel = (y * size + x) * 4;
-          pixels[pixel] = red;
-          pixels[pixel + 1] = green;
-          pixels[pixel + 2] = blue;
-          pixels[pixel + 3] = 255;
-        }
-        if (y % 64 === 63) {
-          if (generation !== state.overlayGeneration) return null;
-          await new Promise(requestAnimationFrame);
-        }
-      }
-      imageContext.putImageData(image, 0, 0);
-      const blob = await new Promise(resolve => imageCanvas.toBlob(resolve, 'image/png'));
-      if (!blob || generation !== state.overlayGeneration) return null;
-      return {
-        blob,
-        bounds: L.latLngBounds([[south, west], [north, east]]),
-        maxRangeKm
-      };
+      return L.latLngBounds([[south, west], [north, east]]);
     }
+
+    const radarVertexShader = `#version 300 es
+      in vec2 a_position;
+      void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
+    `;
+    const radarFragmentShader = `#version 300 es
+      precision highp float;
+      precision highp int;
+      uniform sampler2D u_values;
+      uniform highp usampler2D u_rays;
+      uniform vec2 u_map_min;
+      uniform vec2 u_view_size;
+      uniform float u_world_size;
+      uniform float u_dpr;
+      uniform vec2 u_radar;
+      uniform float u_radar_lat_rad;
+      uniform float u_bins;
+      uniform float u_ray_count;
+      uniform float u_start_km;
+      uniform float u_step_km;
+      uniform float u_gain;
+      uniform float u_offset;
+      uniform float u_nodata;
+      uniform float u_undetect;
+      uniform float u_opacity;
+      uniform int u_palette;
+      out vec4 outColor;
+      const float PI = 3.141592653589793;
+      const float EARTH = 6371008.8;
+      vec3 colorFor(float d) {
+        vec3 blue=vec3(38.,75.,145.)/255.;
+        vec3 cyan=vec3(24.,180.,210.)/255.;
+        vec3 green=vec3(25.,166.,74.)/255.;
+        vec3 yellow=vec3(229.,216.,32.)/255.;
+        vec3 red=vec3(213.,44.,38.)/255.;
+        vec3 neutral=vec3(235.,238.,225.)/255.;
+        if (u_palette==1 || u_palette==5 || u_palette==6) {
+          float low=u_palette==1 ? -32. : (u_palette==5 ? -2. : -8.);
+          float high=u_palette==1 ? 32. : (u_palette==5 ? 2. : 12.);
+          if (d < 0.) return mix(blue,neutral,clamp((d-low)/(-low),0.,1.));
+          return mix(neutral,red,clamp(d/high,0.,1.));
+        }
+        if (u_palette==2) {
+          float phase=mod(mod(d,360.)+360.,360.)/60.;
+          int sector=int(floor(phase));
+          float t=fract(phase);
+          if (sector==0) return mix(blue,cyan,t);
+          if (sector==1) return mix(cyan,green,t);
+          if (sector==2) return mix(green,yellow,t);
+          if (sector==3) return mix(yellow,red,t);
+          if (sector==4) return mix(red,vec3(220.,65.,190.)/255.,t);
+          return mix(vec3(220.,65.,190.)/255.,blue,t);
+        }
+        if (u_palette==3) {
+          if (d<0.25) return mix(vec3(38.,25.,100.)/255.,blue,clamp(d/0.25,0.,1.));
+          if (d<0.5) return mix(blue,cyan,(d-0.25)/0.25);
+          if (d<0.75) return mix(cyan,green,(d-0.5)/0.25);
+          return mix(green,yellow,clamp((d-0.75)/0.25,0.,1.));
+        }
+        if (u_palette==4) {
+          float x=clamp(d/16.,0.,1.);
+          if (x<0.33) return mix(blue,cyan,x/0.33);
+          if (x<0.66) return mix(cyan,yellow,(x-0.33)/0.33);
+          return mix(yellow,red,(x-0.66)/0.34);
+        }
+        if (d <= 0.0) return blue;
+        if (d <= 10.) return mix(blue, vec3(24.,105.,210.)/255., d/10.);
+        if (d <= 20.) return mix(vec3(24.,105.,210.)/255., cyan, (d-10.)/10.);
+        if (d <= 30.) return mix(cyan, green, (d-20.)/10.);
+        if (d <= 40.) return mix(green, yellow, (d-30.)/10.);
+        if (d <= 50.) return mix(yellow, vec3(237.,132.,32.)/255., (d-40.)/10.);
+        if (d <= 60.) return mix(vec3(237.,132.,32.)/255., red, (d-50.)/10.);
+        if (d <= 70.) return mix(red, vec3(229.,70.,193.)/255., (d-60.)/10.);
+        return vec3(229.,70.,193.)/255.;
+      }
+      void main() {
+        vec2 local = vec2(gl_FragCoord.x / u_dpr, u_view_size.y - gl_FragCoord.y / u_dpr);
+        float mx = u_map_min.x + local.x;
+        float my = u_map_min.y + local.y;
+        float merc = PI * (1.0 - 2.0 * my / u_world_size);
+        float lat = atan(0.5 * (exp(merc) - exp(-merc))) * 180.0 / PI;
+        float lon = mx / u_world_size * 360.0 - 180.0;
+        float east = (lon-u_radar.x) * PI/180.0 * EARTH * cos(u_radar_lat_rad);
+        float north = (lat-u_radar.y) * PI/180.0 * EARTH;
+        float bin = floor((length(vec2(east,north))/1000.0-u_start_km)/u_step_km);
+        if (bin < 0.0 || bin >= u_bins) { outColor=vec4(0.); return; }
+        float bearing = degrees(atan(east,north));
+        if (bearing < 0.0) bearing += 360.0;
+        int slot = int(floor(bearing*4.0+0.5)) % 1440;
+        uint ray = texelFetch(u_rays, ivec2(slot,0), 0).r;
+        if (float(ray) >= u_ray_count) { outColor=vec4(0.); return; }
+        float raw = texelFetch(u_values, ivec2(int(bin),int(ray)), 0).r;
+        if (abs(raw-u_nodata)<0.25 || abs(raw-u_undetect)<0.25) { outColor=vec4(0.); return; }
+        outColor=vec4(colorFor(raw*u_gain+u_offset),u_opacity);
+      }
+    `;
+
+    function compileRadarShader(gl, type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const message = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error(`Falha ao compilar WebGL: ${message}`);
+      }
+      return shader;
+    }
+
+    const WebGLRadarLayer = L.Layer.extend({
+      initialize(sweep, location, opacity) { this._sweep=sweep; this._location=location; this._opacity=opacity; },
+      onAdd(mapInstance) {
+        this._map=mapInstance;
+        this._canvas=document.createElement('canvas');
+        this._canvas.style.position='absolute';
+        this._canvas.style.pointerEvents='none';
+        mapInstance.getPane('radarPane').appendChild(this._canvas);
+        this._gl=this._canvas.getContext('webgl2',{alpha:true,antialias:false,premultipliedAlpha:false});
+        if (!this._gl) throw new Error('Este navegador não disponibiliza WebGL 2.');
+        const gl=this._gl;
+        const vertex=compileRadarShader(gl,gl.VERTEX_SHADER,radarVertexShader);
+        const fragment=compileRadarShader(gl,gl.FRAGMENT_SHADER,radarFragmentShader);
+        this._program=gl.createProgram(); gl.attachShader(this._program,vertex); gl.attachShader(this._program,fragment); gl.linkProgram(this._program);
+        gl.deleteShader(vertex); gl.deleteShader(fragment);
+        if (!gl.getProgramParameter(this._program,gl.LINK_STATUS)) throw new Error(`Falha ao iniciar WebGL: ${gl.getProgramInfoLog(this._program)}`);
+        this._buffer=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,this._buffer);
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
+        this._position=gl.getAttribLocation(this._program,'a_position');
+        this._valuesTexture=gl.createTexture(); this._raysTexture=gl.createTexture();
+        mapInstance.on('move zoom resize viewreset',this._redraw,this);
+        this._uploadData(); this._redraw();
+      },
+      onRemove(mapInstance) {
+        mapInstance.off('move zoom resize viewreset',this._redraw,this);
+        const gl=this._gl;
+        if (gl) { gl.deleteTexture(this._valuesTexture); gl.deleteTexture(this._raysTexture); gl.deleteBuffer(this._buffer); gl.deleteProgram(this._program); }
+        this._canvas?.remove(); this._gl=null; this._canvas=null;
+      },
+      setOpacity(value) { this._opacity=value; this._redraw(); },
+      setData(sweep,location) { this._sweep=sweep; this._location=location; this._uploadData(); this._redraw(); },
+      _uploadData() {
+        if (!this._gl || !this._sweep) return;
+        const gl=this._gl, sweep=this._sweep;
+        const values=new Float32Array(sweep.rays*sweep.bins);
+        for (let i=0;i<values.length;i++) values[i]=Number(sweep.values[i]);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,this._valuesTexture);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,sweep.bins,sweep.rays,0,gl.RED,gl.FLOAT,values);
+        const rays=buildRayLookup(sweep);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this._raysTexture);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.R16UI,rays.length,1,0,gl.RED_INTEGER,gl.UNSIGNED_SHORT,rays);
+      },
+      _redraw() {
+        if (!this._map || !this._gl || !this._sweep) return;
+        const mapInstance=this._map, gl=this._gl, size=mapInstance.getSize(), dpr=Math.min(window.devicePixelRatio||1,2);
+        this._canvas.style.width=`${size.x}px`; this._canvas.style.height=`${size.y}px`;
+        L.DomUtil.setPosition(this._canvas,mapInstance.containerPointToLayerPoint([0,0]));
+        this._canvas.width=Math.max(1,Math.round(size.x*dpr)); this._canvas.height=Math.max(1,Math.round(size.y*dpr));
+        gl.viewport(0,0,this._canvas.width,this._canvas.height); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(this._program);
+        gl.bindBuffer(gl.ARRAY_BUFFER,this._buffer); gl.enableVertexAttribArray(this._position); gl.vertexAttribPointer(this._position,2,gl.FLOAT,false,0,0);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,this._valuesTexture);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this._raysTexture);
+        const bounds=mapInstance.getPixelBounds(), sweep=this._sweep, program=this._program;
+        const f=(name,value)=>gl.uniform1f(gl.getUniformLocation(program,name),value);
+        gl.uniform1i(gl.getUniformLocation(program,'u_values'),0); gl.uniform1i(gl.getUniformLocation(program,'u_rays'),1);
+        gl.uniform2f(gl.getUniformLocation(program,'u_map_min'),bounds.min.x,bounds.min.y);
+        gl.uniform2f(gl.getUniformLocation(program,'u_view_size'),size.x,size.y);
+        gl.uniform2f(gl.getUniformLocation(program,'u_radar'),this._location.longitude,this._location.latitude);
+        f('u_world_size',256*2**mapInstance.getZoom()); f('u_dpr',dpr); f('u_radar_lat_rad',this._location.latitude*Math.PI/180);
+        f('u_bins',sweep.bins); f('u_ray_count',sweep.rays); f('u_start_km',sweep.startKm); f('u_step_km',sweep.stepKm);
+        f('u_gain',sweep.scale); f('u_offset',sweep.offset); f('u_nodata',sweep.nodata); f('u_undetect',sweep.undetect); f('u_opacity',this._opacity);
+        gl.uniform1i(gl.getUniformLocation(program,'u_palette'),sweep.palette||0);
+        gl.drawArrays(gl.TRIANGLES,0,6);
+      }
+    });
 
     function removeRadarOverlay(state) {
       state.overlayGeneration++;
       if (state.overlay) map.removeLayer(state.overlay);
-      if (state.overlayUrl) URL.revokeObjectURL(state.overlayUrl);
       if (state.centerMarker) map.removeLayer(state.centerMarker);
       state.overlay = null;
-      state.overlayUrl = null;
       state.centerMarker = null;
       state.bounds = null;
     }
@@ -734,431 +565,6 @@ const nativeFetch = window.fetch.bind(window);
       status.textContent = labels.length ? `Radares visíveis: ${labels.join(' + ')}` : 'Nenhum radar selecionado no mapa.';
     }
 
-    function syncKmlAlertMarker(layer) {
-      if (!layer.kmlAlert) {
-        if (layer.kmlAlertMarker && map.hasLayer(layer.kmlAlertMarker)) map.removeLayer(layer.kmlAlertMarker);
-        layer.kmlAlertMarker = null;
-        return;
-      }
-      const categoryEmoji = {
-        'Tempestade Local/Convectiva - Vendaval': '🌧️💨',
-        'Tempestade Local/Convectiva - Granizo': '🌧️🧊',
-        Vendaval: '💨',
-        'Chuvas Intensas': '🌧️'
-      }[layer.kmlAlert.category] || '🌧️';
-      const icon = L.divIcon({
-        className: 'kml-alert-marker-icon',
-        iconSize: [42, 42], iconAnchor: [21, 21],
-        html: '<span class="kml-alert-category-emoji" role="img" aria-label="Categoria do alerta">' + categoryEmoji + '</span>'
-      });
-      const center = getKmlAreaCenter(layer);
-      if (layer.kmlAlertMarker) {
-        layer.kmlAlertMarker.setLatLng(center);
-        layer.kmlAlertMarker.setIcon(icon);
-      } else {
-        layer.kmlAlertMarker = L.marker(center, { icon, pane: 'markerPane', interactive: true, keyboard: false, zIndexOffset: 1300 }).addTo(map);
-        layer.kmlAlertMarker.on('click', event => publishKmlContextTarget(layer, event.originalEvent));
-        layer.kmlAlertMarker.on('mouseover', () => publishKmlAreaHover(layer, true));
-        layer.kmlAlertMarker.on('mouseout', () => publishKmlAreaHover(layer, false));
-      }
-    }
-
-    function attachKmlDeleteHandle(layer) {
-      layer.on('click', event => publishKmlContextTarget(layer, event.originalEvent));
-      layer.on('mouseover', () => publishKmlAreaHover(layer, true));
-      layer.on('mouseout', () => publishKmlAreaHover(layer, false));
-      layer.on('edit', () => {
-        syncKmlAlertMarker(layer);
-        renderKmlAreaList();
-        scheduleKmlAreaSave(layer);
-      });
-      layer.on('remove', () => {
-        layer.editing?.disable();
-        layer.kmlEditing = false;
-        if (layer.kmlAlertMarker && map.hasLayer(layer.kmlAlertMarker)) map.removeLayer(layer.kmlAlertMarker);
-      });
-      syncKmlAlertMarker(layer);
-    }
-
-    function toggleKmlPolygonEditing(layer) {
-      if (!layer.editing || typeof layer.editing.enable !== 'function') {
-        status.textContent = 'Não foi possível iniciar a edição deste polígono.';
-        return;
-      }
-      if (layer.kmlEditing) {
-        layer.editing.disable();
-        layer.kmlEditing = false;
-        syncKmlAreaOutline(layer);
-      } else {
-        editableAreas.eachLayer(other => {
-          if (other !== layer && other.kmlEditing) {
-            other.editing?.disable();
-            other.kmlEditing = false;
-            syncKmlAreaOutline(other);
-          }
-        });
-        layer.editing.enable();
-        layer.kmlEditing = true;
-        syncKmlAreaOutline(layer);
-      }
-    }
-
-    map.on('click', event => {
-      let editingLayer = null;
-      editableAreas.eachLayer(layer => { if (layer.kmlEditing) editingLayer = layer; });
-      if (!editingLayer || event.layer === editingLayer || event.propagatedFrom === editingLayer) return;
-      toggleKmlPolygonEditing(editingLayer);
-    });
-
-    const KML_ALERT_LEVELS = [
-      { value: 'amarelo', label: 'Amarelo', condition: 'ATENÇÃO', risk: 'MODERADO', severity: 'Moderada', action: 'Observar', color: '#ffd400' },
-      { value: 'laranja', label: 'Laranja', condition: 'ALERTA', risk: 'ALTO', severity: 'Alta', action: 'Preparar', color: '#f28c00' },
-      { value: 'vermelho', label: 'Vermelho', condition: 'ALERTA', risk: 'MUITO ALTO', severity: 'Muito alta', action: 'Agir', color: '#ea4343' }
-    ];
-    const KML_ALERT_CATEGORIES = [
-      'Tempestade Local/Convectiva - Granizo', 'Tempestade Local/Convectiva - Vendaval',
-      'Vendaval', 'Chuvas Intensas'
-    ];
-    const KML_ALERT_EVENTS = [
-      'tempestade c/ granizo e vento', 'tempestade c/ vento e granizo', 'chuva, granizo e vento',
-      'chuva intensa', 'chuva volumosa', 'tempestade c/ granizo grande', 'chuva intensa e volumosa',
-      'rajada de vento de xx-xx km/h', 'rajada acima de xx km/h', 'chuva e vento',
-      'chuva, vento e granizo', 'granizo, vento e chuva', 'chuva persistente'
-    ];
-    KML_ALERT_LEVELS.forEach(level => alertLevelSelect.add(new Option(level.label, level.value)));
-    KML_ALERT_CATEGORIES.forEach(category => alertCategorySelect.add(new Option(category, category)));
-    KML_ALERT_EVENTS.forEach(eventName => alertEventSelect.add(new Option(eventName, eventName)));
-
-    function localDateTimeValue(date) {
-      const pad = value => String(value).padStart(2, '0');
-      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    }
-
-    function formatAlertTime(value, fallback) {
-      if (!value) return fallback;
-      const [hours, minutes] = value.split(':');
-      return `${hours}h${minutes}`;
-    }
-
-    function openKmlAlertDialog(layer, mode = 'create') {
-      activeAlertLayer = layer;
-      activeAlertDraft = null;
-      const settings = layer.kmlAlert || {};
-      const editing = mode === 'edit';
-      const viewOnly = mode === 'view';
-      alertSaveButton.disabled = true;
-      alertGenerateButton.textContent = editing ? 'Salvar alterações' : 'Gerar e salvar alerta';
-      alertLevelSelect.value = settings.level || 'laranja';
-      alertCategorySelect.value = settings.category || (alertLevelSelect.value === 'amarelo'
-        ? 'Tempestade Local/Convectiva - Granizo' : 'Tempestade Local/Convectiva - Vendaval');
-      alertEventSelect.value = settings.event || (alertLevelSelect.value === 'amarelo'
-        ? 'chuva, granizo e vento' : 'tempestade c/ vento e granizo');
-      alertLocationInput.value = settings.location || layer.kmlName || '';
-      const now = new Date();
-      alertStartTimeInput.value = settings.startValue || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      alertEndTimeInput.value = settings.endDateTime || '';
-      alertMessage.value = settings.message || '';
-      alertCopyButton.disabled = !settings.message;
-      alertCopyStatus.textContent = viewOnly ? 'Visualização somente leitura.' : settings.message ? 'Alerta salvo. Edite os campos e salve novamente para atualizar.' : '';
-      alertDialogIsOpen = true;
-      window.dispatchEvent(new CustomEvent('radar-alert-dialog-open', {
-        detail: { editing, viewOnly, area: layer.kmlName || 'Área desenhada' }
-      }));
-    }
-
-    function invalidateAlertPreview() {
-      if (!alertDialogIsOpen || !activeAlertLayer) return;
-      activeAlertDraft = null;
-      alertMessage.value = '';
-      window.dispatchEvent(new CustomEvent('radar-alert-message-changed', { detail: { message: '' } }));
-      window.dispatchEvent(new CustomEvent('radar-alert-preview-invalidated'));
-      alertSaveButton.disabled = true;
-      alertCopyButton.disabled = true;
-      alertCopyStatus.textContent = 'Os campos mudaram. Gere novamente para salvar a versão atualizada.';
-    }
-
-    [alertLevelSelect, alertCategorySelect, alertEventSelect, alertLocationInput, alertStartTimeInput, alertEndTimeInput]
-      .forEach(input => input.addEventListener(input.tagName === 'SELECT' ? 'change' : 'input', invalidateAlertPreview));
-
-    function buildKmlAlertMessage(layer) {
-      const level = KML_ALERT_LEVELS.find(item => item.value === alertLevelSelect.value) || KML_ALERT_LEVELS[1];
-      const eventName = alertEventSelect.value.trim();
-      const eventSentence = eventName ? eventName.charAt(0).toUpperCase() + eventName.slice(1) : 'Tempestade';
-      const category = alertCategorySelect.value;
-      const location = alertLocationInput.value.trim() || layer.kmlName || 'área informada';
-      const startTime = formatAlertTime(alertStartTimeInput.value, '[hora inicial]');
-      const endTime = formatAlertTime(alertEndTimeInput.value.slice(11, 16), '[hora final]');
-      const delivery = level.value === 'amarelo' ? 'Redes Sociais' : 'SMS';
-      const placeIntro = level.value === 'amarelo'
-        ? `${eventSentence}, devem atuar em áreas de ${location}. Sugerimos o envio do seguinte alerta:`
-        : `${eventSentence}, atuam nas proximidades de ${location}. Sugerimos o envio do seguinte alerta:`;
-      const riskText = level.value === 'amarelo' ? 'alagamentos e destelhamento' : 'destelhamento';
-      const closing = level.value === 'amarelo' ? 'Fique atento.' : 'Mantenha-se seguro.';
-      return [
-        'Prezados,', '', placeIntro, '', `*Tipo de Envio*: ${delivery}`, '',
-        `*Categoria do Evento*: ${category}`, `*Hora Inicial*: ${startTime}`, `*Hora Final*: ${endTime}`,
-        `*Severidade*: ${level.severity}`, '*Urgência*: Esperado', '*Confiança*: Observado',
-        `*Ação Necessária*: ${level.action}`, '', '',
-        `RS: Alerta ${level.label.toUpperCase()}. Condição de ${level.condition} para ${eventName}. Risco ${level.risk} de ${riskText}. Validade até ${endTime}. ${closing}`
-      ].join('\n');
-    }
-
-    function showAlertSaveSuccess(updated) {
-      window.dispatchEvent(new CustomEvent('radar-alert-save-success', { detail: { updated } }));
-    }
-
-    function generateKmlAlert() {
-      if (!activeAlertLayer) return;
-      const layer = activeAlertLayer;
-      const level = KML_ALERT_LEVELS.find(item => item.value === alertLevelSelect.value) || KML_ALERT_LEVELS[1];
-      const endDateTime = alertEndTimeInput.value;
-      activeAlertDraft = {
-        level: level.value,
-        category: alertCategorySelect.value,
-        event: alertEventSelect.value,
-        location: alertLocationInput.value.trim() || layer.kmlName || '',
-        startTime: formatAlertTime(alertStartTimeInput.value, ''),
-        startValue: alertStartTimeInput.value,
-        endTime: formatAlertTime(endDateTime.slice(11, 16), ''),
-        endDateTime,
-        message: buildKmlAlertMessage(layer)
-      };
-      alertMessage.value = activeAlertDraft.message;
-      window.dispatchEvent(new CustomEvent('radar-alert-message-changed', { detail: { message: alertMessage.value } }));
-      window.dispatchEvent(new CustomEvent('radar-alert-preview-generated'));
-      alertCopyButton.disabled = false;
-      alertSaveButton.disabled = false;
-      alertCopyStatus.textContent = 'Texto gerado. Revise a mensagem antes de salvar o alerta.';
-    }
-
-    async function saveKmlAlert() {
-      if (!activeAlertLayer || !activeAlertDraft) return;
-      const layer = activeAlertLayer;
-      const updatingExistingAlert = Boolean(layer.kmlAlert);
-      layer.kmlAlert = { ...activeAlertDraft };
-      syncKmlAreaOutline(layer);
-      alertSaveButton.disabled = true;
-      alertCopyStatus.textContent = 'Salvando o alerta…';
-      try {
-        await persistKmlArea(layer);
-        syncKmlAlertMarker(layer);
-        renderKmlAreaList();
-        alertCopyStatus.textContent = 'Alerta salvo.';
-        showAlertSaveSuccess(updatingExistingAlert);
-      } catch (error) {
-        showKmlPersistenceError(error);
-        alertCopyStatus.textContent = `O alerta não foi salvo: ${error.message}`;
-        alertSaveButton.disabled = false;
-      }
-    }
-
-    async function copyAlertMessage() {
-      if (!alertMessage.value) return;
-      try {
-        await navigator.clipboard.writeText(alertMessage.value);
-        alertCopyStatus.textContent = 'Mensagem copiada.';
-      } catch {
-        alertMessage.focus();
-        alertMessage.select();
-        let copied = false;
-        try { copied = document.execCommand('copy'); } catch {}
-        alertCopyStatus.textContent = copied ? 'Mensagem copiada.' : 'Selecione o texto e copie manualmente.';
-      }
-    }
-
-    function renderKmlAreaList() {
-      const layers = editableAreas.getLayers();
-      exportKmlButton.disabled = layers.length === 0;
-      clearKmlButton.disabled = layers.length === 0;
-      window.dispatchEvent(new CustomEvent('radar-kml-areas-changed', {
-        detail: layers.map((layer, index) => ({
-          id: layer._leaflet_id,
-          layer,
-          name: layer.kmlName || `Área ${index + 1}`,
-          level: layer.kmlAlert?.level || ''
-        }))
-      }));
-    }
-
-    window.addEventListener('radar-kml-rename', event => {
-      const { layer, name } = event.detail || {};
-      if (!layer) return;
-      layer.kmlName = String(name || '').trim() || 'Área desenhada';
-      scheduleKmlAreaSave(layer);
-    });
-    window.addEventListener('radar-kml-rename-commit', event => {
-      const layer = event.detail?.layer;
-      if (layer) void persistKmlArea(layer).catch(showKmlPersistenceError);
-    });
-
-    const kmlAreaSaveQueue = new WeakMap();
-    const kmlAreaSaveTimers = new WeakMap();
-
-    function showKmlPersistenceError(error) {
-      kmlPersistenceStatus.textContent = `Falha na persistência: ${error.message}`;
-      kmlPersistenceStatus.dataset.state = 'error';
-      console.error('Falha na persistência das áreas KML:', error);
-    }
-
-    function persistKmlArea(layer) {
-      const pendingTimer = kmlAreaSaveTimers.get(layer);
-      if (pendingTimer) clearTimeout(pendingTimer);
-      kmlAreaSaveTimers.delete(layer);
-      const previous = kmlAreaSaveQueue.get(layer);
-      const operation = (previous ? previous.catch(() => {}) : Promise.resolve()).then(async () => {
-        const isUpdate = Boolean(layer.kmlAreaId);
-        const url = isUpdate ? `/api/areas/${encodeURIComponent(layer.kmlAreaId)}` : '/api/areas';
-        const response = await fetch(url, {
-          method: isUpdate ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: layer.kmlName || 'Área sem nome',
-            geometry: layer.toGeoJSON().geometry,
-            alert: layer.kmlAlert || null
-          })
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.area?.id) throw new Error(result.error || `Falha HTTP ${response.status}.`);
-        layer.kmlAreaId = String(result.area.id);
-        kmlPersistenceStatus.textContent = 'Área salva no banco de dados.';
-        kmlPersistenceStatus.dataset.state = 'success';
-        return result.area;
-      });
-      kmlAreaSaveQueue.set(layer, operation);
-      return operation;
-    }
-
-    function scheduleKmlAreaSave(layer) {
-      const pendingTimer = kmlAreaSaveTimers.get(layer);
-      if (pendingTimer) clearTimeout(pendingTimer);
-      kmlAreaSaveTimers.set(layer, setTimeout(() => {
-        kmlAreaSaveTimers.delete(layer);
-        void persistKmlArea(layer).catch(showKmlPersistenceError);
-      }, 450));
-    }
-
-    async function deleteKmlArea(layer) {
-      const pendingTimer = kmlAreaSaveTimers.get(layer);
-      if (pendingTimer) clearTimeout(pendingTimer);
-      kmlAreaSaveTimers.delete(layer);
-      const pendingSave = kmlAreaSaveQueue.get(layer);
-      if (pendingSave) {
-        try { await pendingSave; }
-        catch (error) { if (layer.kmlAreaId) throw error; }
-      }
-      if (layer.kmlAreaId) {
-        const response = await fetch(`/api/areas/${encodeURIComponent(layer.kmlAreaId)}`, { method: 'DELETE' });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || `Falha HTTP ${response.status}.`);
-      }
-      editableAreas.removeLayer(layer);
-      kmlPersistenceStatus.textContent = 'Área excluída do banco de dados.';
-      kmlPersistenceStatus.dataset.state = 'success';
-    }
-
-    async function loadSavedKmlAreas() {
-      try {
-        const response = await fetch('/api/areas', { cache: 'no-store' });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || `Falha HTTP ${response.status}.`);
-        for (const record of result.areas || []) {
-          const layer = L.geoJSON(record.geometry, { pane: 'drawingPane', style: kmlDrawStyle }).getLayers()[0];
-          if (!layer) continue;
-          layer.kmlAreaId = String(record.id);
-          layer.kmlName = record.name;
-          layer.kmlAlert = record.alert || null;
-          syncKmlAreaOutline(layer);
-          editableAreas.addLayer(layer);
-          attachKmlDeleteHandle(layer);
-        }
-        renderKmlAreaList();
-        kmlPersistenceStatus.textContent = `${(result.areas || []).length} ${result.areas?.length === 1 ? 'área carregada' : 'áreas carregadas'} do banco de dados.`;
-        kmlPersistenceStatus.dataset.state = 'success';
-      } catch (error) {
-        kmlPersistenceStatus.textContent = `Não foi possível carregar as áreas: ${error.message}`;
-        kmlPersistenceStatus.dataset.state = 'error';
-        console.error('Falha ao carregar áreas KML:', error);
-      }
-    }
-
-    function xmlEscape(value) {
-      return String(value).replace(/[&<>"']/g, character => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
-      })[character]);
-    }
-
-    function kmlCoordinates(ring) {
-      const points = ring.map(([longitude, latitude]) => [Number(longitude), Number(latitude)]);
-      if (points.length < 3 || points.some(point => !point.every(Number.isFinite))) {
-        throw new Error('Uma das áreas contém coordenadas inválidas.');
-      }
-      const first = points[0];
-      const last = points[points.length - 1];
-      if (first[0] !== last[0] || first[1] !== last[1]) points.push([...first]);
-      return points.map(([longitude, latitude]) => `${longitude.toFixed(7)},${latitude.toFixed(7)},0`).join(' ');
-    }
-
-    function kmlPolygon(coordinates) {
-      if (!Array.isArray(coordinates) || !coordinates.length) throw new Error('Uma das áreas não contém um contorno válido.');
-      const outer = `<outerBoundaryIs><LinearRing><coordinates>${kmlCoordinates(coordinates[0])}</coordinates></LinearRing></outerBoundaryIs>`;
-      const inner = coordinates.slice(1).map(ring => `<innerBoundaryIs><LinearRing><coordinates>${kmlCoordinates(ring)}</coordinates></LinearRing></innerBoundaryIs>`).join('');
-      return `<Polygon><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode>${outer}${inner}</Polygon>`;
-    }
-
-    function geometryToKml(geometry) {
-      if (geometry.type === 'Polygon') return kmlPolygon(geometry.coordinates);
-      if (geometry.type === 'MultiPolygon') return `<MultiGeometry>${geometry.coordinates.map(kmlPolygon).join('')}</MultiGeometry>`;
-      throw new Error('O KML aceita somente polígonos.');
-    }
-
-    function safeKmlFilename(value = kmlDocumentName.value || 'areas_radar') {
-      return String(value).trim().replace(/\.kml$/i, '')
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'areas_radar';
-    }
-
-    function kmlAlertExtendedData(alert) {
-      if (!alert) return '';
-      const values = [
-        ['nivel_alerta', alert.level], ['categoria_evento', alert.category],
-        ['evento_monitorado', alert.event], ['local_alerta', alert.location],
-        ['horario', alert.startTime], ['vigencia_final', alert.endDateTime || alert.endTime],
-        ['mensagem_alerta', alert.message]
-      ].filter(([, value]) => value);
-      return `<ExtendedData>${values.map(([key, value]) => `<Data name="${key}"><value>${xmlEscape(value)}</value></Data>`).join('')}</ExtendedData>`;
-    }
-
-    function downloadKml(selectedLayer = null) {
-      const layers = selectedLayer ? [selectedLayer] : editableAreas.getLayers();
-      if (!layers.length) return;
-      const placemarks = layers.map((layer, index) => {
-        const feature = layer.toGeoJSON();
-        const name = layer.kmlName || `Área ${index + 1}`;
-        const style = layer.kmlAlert ? `#alert-${layer.kmlAlert.level}` : '#areaStyle';
-        return `<Placemark><name>${xmlEscape(name)}</name><styleUrl>${style}</styleUrl>${kmlAlertExtendedData(layer.kmlAlert)}${geometryToKml(feature.geometry)}</Placemark>`;
-      }).join('\n');
-      const documentName = selectedLayer?.kmlName || kmlDocumentName.value.trim() || 'Áreas de radar';
-      const kml = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',
-        `<name>${xmlEscape(documentName)}</name>`,
-        '<Style id="areaStyle"><LineStyle><color>ff008cf2</color><width>2</width></LineStyle><PolyStyle><color>00008cf2</color></PolyStyle></Style>',
-        '<Style id="alert-amarelo"><LineStyle><color>ff00d4ff</color><width>2</width></LineStyle><PolyStyle><color>0000d4ff</color></PolyStyle></Style>',
-        '<Style id="alert-laranja"><LineStyle><color>ff008cf2</color><width>2</width></LineStyle><PolyStyle><color>00008cf2</color></PolyStyle></Style>',
-        '<Style id="alert-vermelho"><LineStyle><color>ff4343ea</color><width>2</width></LineStyle><PolyStyle><color>004343ea</color></PolyStyle></Style>',
-        placemarks,
-        '</Document></kml>'
-      ].join('\n');
-      const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${safeKmlFilename(selectedLayer?.kmlName || undefined)}.kml`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-
     function fitVisibleRadarBounds() {
       const locations = [...radarStates.values()]
         .filter(state => state.visible && state.location)
@@ -1180,61 +586,44 @@ const nativeFetch = window.fetch.bind(window);
       const selected = state.sweeps[state.selectedElevation];
       const sweep = selected?.fields?.[state.selectedField];
       const location = state.location;
-      const generation = ++state.overlayGeneration;
+      state.overlayGeneration++;
       if (!sweep || !location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
         removeRadarOverlay(state);
         return;
       }
       try {
-        const raster = await createGeoreferencedRaster(sweep, location, state, generation);
-        if (!raster || generation !== state.overlayGeneration) return;
-        const nextUrl = URL.createObjectURL(raster.blob);
-        const nextOverlay = L.imageOverlay(nextUrl, raster.bounds, {
-          pane: 'radarPane', opacity: state.opacity, interactive: false, className: 'leaflet-radar-overlay'
-        });
-        nextOverlay.once('error', () => {
-          if (state.overlay !== nextOverlay) return;
-          map.removeLayer(nextOverlay);
-          URL.revokeObjectURL(nextUrl);
-          state.overlay = null;
-          state.overlayUrl = null;
-          status.textContent = `Não foi possível exibir ${state.label} no mapa.`;
-        });
-        const previousOverlay = state.overlay;
-        const previousUrl = state.overlayUrl;
-        state.overlay = nextOverlay;
-        state.overlayUrl = nextUrl;
-        state.bounds = raster.bounds;
-        if (previousOverlay) map.removeLayer(previousOverlay);
-        if (previousUrl) URL.revokeObjectURL(previousUrl);
+        const overlay = state.overlay || new WebGLRadarLayer(sweep, location, state.opacity);
+        if (state.overlay) overlay.setData(sweep, location);
+        state.overlay = overlay;
+        state.bounds = radarBounds(sweep, location);
         if (state.centerMarker) map.removeLayer(state.centerMarker);
         state.centerMarker = L.circleMarker([location.latitude, location.longitude], {
           radius: 4, color: '#ffffff', weight: 1, fillColor: state.color, fillOpacity: 1, interactive: false
         });
         if (state.visible) {
-          nextOverlay.addTo(map);
+          if (!map.hasLayer(overlay)) overlay.addTo(map);
           state.centerMarker.addTo(map);
         }
       } catch (error) {
-        if (generation === state.overlayGeneration) status.textContent = `Não foi possível renderizar ${state.label}: ${error.message}`;
+        status.textContent = 'Falha WebGL (' + state.label + '): ' + error.message;
       }
     }
 
-    async function loadVolume(file, { key, label, visible, color, fileKey = file.name }, shouldCommit = () => true) {
+    async function loadVolume(file, { key, label, visible, color, fileKey = file.name }, shouldCommit = () => true, historyDate = null) {
       status.textContent = `Lendo volume de ${label} e descompactando os dados…`;
       try {
-        const isH5 = /\.(h5|hdf5)$/i.test(file.name);
-        const volume = isH5 ? await parseOdimH5(file) : await parseRainbowVolume(file);
+        const volume = /\.vol$/i.test(file.name) ? await parseRainbowVolume(file) : await parseOdimH5(file);
         if (!shouldCommit()) return;
         const previous = radarStates.get(key);
         const selectedField = previous && volume.fields.includes(previous.selectedField)
           ? previous.selectedField : volume.fields.includes('TH') ? 'TH' : volume.fields[0];
         const selectedElevation = previous && previous.selectedElevation < volume.parsed.length ? previous.selectedElevation : 0;
         const state = {
-          key, label, color, visible, fileKey, info: `${volume.info || file.name} · ${volume.parsed.length} cortes`,
+          key, label, color, visible, fileKey, volumeName: file.name, historyDate,
+          info: `${volume.info || file.name} · ${volume.parsed.length} cortes`,
           sweeps: volume.parsed, fields: volume.fields, location: volume.location,
           selectedField, selectedElevation, overlay: previous?.overlay || null,
-          overlayUrl: previous?.overlayUrl || null, centerMarker: previous?.centerMarker || null,
+          centerMarker: previous?.centerMarker || null,
           overlayGeneration: previous?.overlayGeneration || 0, bounds: previous?.bounds || null,
           opacity: previous?.opacity ?? 0.78
         };
@@ -1252,6 +641,61 @@ const nativeFetch = window.fetch.bind(window);
 
     function remoteId(file) { return `${file.source}|${file.name}`; }
 
+    const chapecoProductSuffix = {
+      dBZ: 'dbz', dBuZ: 'dbuz', KDP: 'kdp', PhiDP: 'phidp', uPhiDP: 'uphidp',
+      RhoHV: 'rhohv', V: 'v', W: 'w', ZDR: 'zdr'
+    };
+    function chapecoScanTime(name) {
+      const digits = name.match(/^(\d{14})/)?.[1];
+      if (!digits) return NaN;
+      return Date.UTC(Number(digits.slice(0, 4)), Number(digits.slice(4, 6)) - 1, Number(digits.slice(6, 8)), Number(digits.slice(8, 10)), Number(digits.slice(10, 12)), Number(digits.slice(12, 14)));
+    }
+    function chapecoProductFromName(name) {
+      return name.match(/([a-z]+)\.vol$/i)?.[1].toLowerCase() || '';
+    }
+    async function selectChapecoField(state, field) {
+      const suffix = chapecoProductSuffix[field];
+      if (!suffix) return;
+      let candidates;
+      try {
+        if (state.historyDate) {
+          const query = new URLSearchParams({ source: 'chapeco', date: state.historyDate });
+          const response = await fetch(`/api/radars/history?${query}`, { cache: 'no-store' });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || `Falha HTTP ${response.status}`);
+          candidates = result.files || [];
+        } else {
+          candidates = [...remoteFilesById.values()].filter(file => file.source === 'chapeco');
+        }
+      } catch (error) {
+        status.textContent = `Não foi possível listar os campos de Chapecó: ${error.message}`;
+        return;
+      }
+      candidates = candidates.filter(file => chapecoProductFromName(file.name) === suffix);
+      if (!candidates.length) {
+        status.textContent = `O campo ${field} não está disponível nos volumes carregados.`;
+        return;
+      }
+      const currentTime = chapecoScanTime(state.volumeName || '');
+      candidates.sort((a, b) => Math.abs(chapecoScanTime(a.name) - currentTime) - Math.abs(chapecoScanTime(b.name) - currentTime));
+      const target = { ...candidates[0], source: 'chapeco' };
+      const isExactScan = chapecoScanTime(target.name) === currentTime;
+      const config = sourceConfigs.chapeco;
+      if (!state.historyDate) {
+        config.select.value = remoteId(target);
+        window.dispatchEvent(new CustomEvent('radar-source-options', { detail: {
+          source: 'chapeco', selected: config.select.value,
+          items: [...config.select.options].map(option => ({ value: option.value, label: option.textContent }))
+        } }));
+      }
+      if (!isExactScan) status.textContent = `Esse horário não tem ${field}; carregando o volume mais próximo disponível.`;
+      const generation = (state.fieldLoadGeneration || 0) + 1;
+      state.fieldLoadGeneration = generation;
+      const isCurrent = () => radarStates.get('chapeco') === state && state.fieldLoadGeneration === generation;
+      try { await loadRemoteFile(target, isCurrent, state.historyDate); }
+      catch (error) { status.textContent = `Não foi possível abrir ${field} de Chapecó: ${error.message}`; }
+    }
+
     async function loadRemoteFile(file, shouldCommit = () => true, historyDate = null) {
       const config = sourceConfigs[file.source];
       if (!config) return;
@@ -1265,7 +709,7 @@ const nativeFetch = window.fetch.bind(window);
       if (!shouldCommit()) return;
       await loadVolume(new File([blob], file.name), {
         key: file.source, label: config.label, visible: config.checkbox.checked, color: config.color, fileKey: key
-      }, shouldCommit);
+      }, shouldCommit, historyDate);
     }
 
     function stopRadarLoop(source) {
@@ -1305,8 +749,12 @@ const nativeFetch = window.fetch.bind(window);
     async function startRadarLoop(source) {
       const config = sourceConfigs[source];
       if (!config) return;
+      const selectedFile = remoteFilesById.get(config.select.value);
+      const selectedChapecoProduct = source === 'chapeco'
+        ? (selectedFile?.name.match(/([a-z]+)\.vol$/i)?.[1].toLowerCase() || 'dbz')
+        : null;
       const files = [...remoteFilesById.values()]
-        .filter(file => file.source === source)
+        .filter(file => file.source === source && (source !== 'chapeco' || file.name.match(/([a-z]+)\.vol$/i)?.[1].toLowerCase() === selectedChapecoProduct))
         .sort((a, b) => Date.parse(a.modifiedAt) - Date.parse(b.modifiedAt));
       if (files.length < 2) {
         status.textContent = files.length
@@ -1333,7 +781,6 @@ const nativeFetch = window.fetch.bind(window);
         if (!response.ok) throw new Error(`API de radares indisponível (HTTP ${response.status}).`);
         const snapshot = await response.json();
         const files = snapshot.files || [];
-        updateRadarNotifications(files);
         remoteFilesById = new Map(files.map(file => [remoteId(file), file]));
         for (const [source, config] of Object.entries(sourceConfigs)) {
           const previousValue = config.select.value || `auto:${source}`;
@@ -1348,7 +795,10 @@ const nativeFetch = window.fetch.bind(window);
             source, selected: config.select.value,
             items: [...config.select.options].map(option => ({ value: option.value, label: option.textContent }))
           } }));
-          const selectedFile = config.select.value.startsWith('auto:') ? sourceFiles[0] : remoteFilesById.get(config.select.value);
+          const latestFile = source === 'chapeco'
+            ? sourceFiles.find(file => /dbz\.vol$/i.test(file.name)) || sourceFiles[0]
+            : sourceFiles[0];
+          const selectedFile = config.select.value.startsWith('auto:') ? latestFile : remoteFilesById.get(config.select.value);
           if (config.checkbox.checked && selectedFile) {
             try { await loadRemoteFile(selectedFile); }
             catch (error) { status.textContent = `Não foi possível abrir ${config.label}: ${error.message}`; }
@@ -1379,6 +829,8 @@ const nativeFetch = window.fetch.bind(window);
       });
       config.select.addEventListener('change', () => {
         stopRadarLoop(source);
+        const currentState = radarStates.get(source);
+        if (currentState) currentState.fieldLoadGeneration = (currentState.fieldLoadGeneration || 0) + 1;
         if (config.select.value.startsWith('auto:')) { void refreshRemoteFiles(); return; }
         const file = remoteFilesById.get(config.select.value);
         if (file) void loadRemoteFile(file).catch(error => { status.textContent = `Não foi possível abrir ${config.label}: ${error.message}`; });
@@ -1396,35 +848,6 @@ const nativeFetch = window.fetch.bind(window);
         status.textContent = `N\u00e3o foi poss\u00edvel abrir o hist\u00f3rico: ${error.message}`;
       });
     });
-
-    window.addEventListener('radar-alert-dialog-close', () => {
-      alertDialogIsOpen = false;
-      activeAlertLayer = null;
-    });
-
-    exportKmlButton.addEventListener('click', () => {
-      try { downloadKml(); }
-      catch (error) { status.textContent = `Não foi possível gerar o KML: ${error.message}`; }
-    });
-    logoutButton.addEventListener('click', async () => {
-      logoutButton.disabled = true;
-      try { await fetch('/api/auth/logout', { method: 'POST' }); }
-      finally { location.replace('/login'); }
-    });
-    alertGenerateButton.addEventListener('click', generateKmlAlert);
-    alertSaveButton.addEventListener('click', () => { void saveKmlAlert(); });
-    alertCopyButton.addEventListener('click', () => { void copyAlertMessage(); });
-    clearKmlButton.addEventListener('click', async () => {
-      const layers = editableAreas.getLayers();
-      clearKmlButton.disabled = true;
-      for (const layer of layers) {
-        try { await deleteKmlArea(layer); }
-        catch (error) { showKmlPersistenceError(error); }
-      }
-      renderKmlAreaList();
-    });
-    renderKmlAreaList();
-    void loadSavedKmlAreas();
 
     void refreshRemoteFiles();
     setInterval(() => { void refreshRemoteFiles(); }, 30_000);
